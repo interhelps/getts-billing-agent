@@ -1,0 +1,133 @@
+"""FakeMCP: an in-memory test shop with the same tool names and response shapes as the real one."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from billing_agent.mcp.client import McpError, ToolCallResult
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _amount_sum(items: list[dict[str, Any]], key: str) -> Decimal:
+    return sum((Decimal(i[key]["value"]) * Decimal(str(i["quantity"])) for i in items), Decimal(0))
+
+
+@dataclass
+class FakeMCP:
+    payments: dict[str, dict[str, Any]] = field(default_factory=dict)
+    refunds: dict[str, dict[str, Any]] = field(default_factory=dict)
+    invoices: dict[str, dict[str, Any]] = field(default_factory=dict)
+    calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    page_size: int = 100
+    transport_error_on: set[str] = field(default_factory=set)
+    """Tools that raise McpError *after* the server applied the call (lost response)."""
+    tool_error_on: dict[str, str] = field(default_factory=dict)
+
+    def writes(self, tool: str | None = None) -> list[dict[str, Any]]:
+        return [a for t, a in self.calls if t.startswith("create_") and (tool is None or t == tool)]
+
+    def add_payment(self, amount: str, *, status: str = "succeeded", description: str = "") -> str:
+        pid = _uuid()
+        self.payments[pid] = {
+            "id": pid,
+            "status": status,
+            "amount": {"value": amount, "currency": "RUB"},
+            "description": description,
+            "created_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "test": True,
+        }
+        return pid
+
+    def add_refund(
+        self, payment_id: str, amount: str, *, status: str = "succeeded", description: str = ""
+    ) -> str:
+        rid = _uuid()
+        self.refunds[rid] = {
+            "id": rid,
+            "payment_id": payment_id,
+            "status": status,
+            "amount": {"value": amount, "currency": "RUB"},
+            "description": description,
+        }
+        return rid
+
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> ToolCallResult:
+        args = dict(arguments or {})
+        self.calls.append((name, args))
+        if name in self.tool_error_on:
+            return ToolCallResult(name, True, self.tool_error_on[name], self.tool_error_on[name], 1)
+        data = getattr(self, f"_{name}")(args)
+        if isinstance(data, str):
+            return ToolCallResult(name, True, data, data, 1)
+        if name in self.transport_error_on:
+            raise McpError(name, "ReadTimeout: lost response", retryable=False)
+        return ToolCallResult(name, False, data, "", 1)
+
+    # pagination: cursor is the index of the next item
+    def _page(self, items: list[dict[str, Any]], args: dict[str, Any]) -> dict[str, Any]:
+        start = int(args.get("cursor") or 0)
+        limit = min(int(args.get("limit") or 10), self.page_size)
+        page = items[start : start + limit]
+        out: dict[str, Any] = {"items": page}
+        if start + limit < len(items):
+            out["next_cursor"] = str(start + limit)
+        return out
+
+    def _get_payments(self, args: dict[str, Any]) -> dict[str, Any]:
+        items = list(self.payments.values())
+        if "created_at_gte" in args:
+            items = [p for p in items if p["created_at"] >= args["created_at_gte"]]
+        return self._page(items, args)
+
+    def _get_payment(self, args: dict[str, Any]) -> dict[str, Any] | str:
+        return self.payments.get(args["id"]) or "not_found"
+
+    def _get_refunds(self, args: dict[str, Any]) -> dict[str, Any]:
+        items = [
+            r
+            for r in self.refunds.values()
+            if r["payment_id"] == args.get("payment_id", r["payment_id"])
+        ]
+        return self._page(items, args)
+
+    def _get_invoice(self, args: dict[str, Any]) -> dict[str, Any] | str:
+        return self.invoices.get(args["id"]) or "not_found"
+
+    def _create_invoice(self, args: dict[str, Any]) -> dict[str, Any] | str:
+        amount = Decimal(args["amount"]["value"])
+        if _amount_sum(args["cart"], "price") != amount:
+            return "invalid_request.cart_total_must_be_equal_payment_amount"
+        iid = "in-" + _uuid()
+        self.invoices[iid] = {
+            "id": iid,
+            "status": "pending",
+            "amount": args["amount"],
+            "description": args.get("description"),
+            "url": f"https://yookassa.ru/my/i/{iid[-8:]}/a",
+            "expires_at": args["expires_at"],
+        }
+        return self.invoices[iid]
+
+    def _create_payment(self, args: dict[str, Any]) -> dict[str, Any]:
+        pid = self.add_payment(
+            args["amount"]["value"], status="pending", description=args.get("description", "")
+        )
+        return self.payments[pid]
+
+    def _create_refund(self, args: dict[str, Any]) -> dict[str, Any] | str:
+        if args["payment_id"] not in self.payments:
+            return "not_found"
+        rid = self.add_refund(
+            args["payment_id"],
+            args["amount"]["value"],
+            status="succeeded",
+            description=args.get("description", ""),
+        )
+        return self.refunds[rid]

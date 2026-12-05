@@ -34,9 +34,9 @@ prices:
     lessons: 8
 
 receipt:
-  # TODO: проверить в первый час на тестовом магазине; для боевого запуска — у бухгалтера.
-  tax_system_code: 2             # 2 — УСН «доходы» (проверить)
-  vat_code: 1                    # 1 — без НДС (проверить)
+  # Проверено create_invoice на тестовом магазине 5 декабря.
+  tax_system_code: 2             # 2 — УСН «доходы»; тестовый магазин принял (5 дек.), для боевого — у бухгалтера
+  vat_code: 1                    # 1 — без НДС; тестовый магазин принял (5 дек.)
   payment_subject: "service"
   payment_mode_by_kind:
     lessons_done: "full_payment"
