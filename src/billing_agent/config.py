@@ -30,9 +30,16 @@ class Settings(BaseSettings):
     mcp_read_timeout_seconds: float = 120.0
     mcp_read_retries: int = 2
 
-    llm_provider: str = "anthropic"
+    # Model: see billing_agent.agent.providers for what each setting means.
+    llm_provider: str = "nebius"
+    nebius_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
+    llm_api_key: SecretStr | None = None
+    llm_base_url: str | None = None
     llm_model: str | None = None
+    llm_fallback_models: str | None = None
+    llm_reasoning_effort: str | None = None
+    llm_max_tokens: int = 16000
     tracker_interval_seconds: float = 15.0
 
     telegram_bot_token: SecretStr | None = None

@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import os
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
@@ -17,8 +16,9 @@ from typing import Any, Protocol
 
 from mcp.types import Tool
 
-from billing_agent.agent.llm import LLM, AnthropicLLM
+from billing_agent.agent.llm import LLM
 from billing_agent.agent.loop import Event, RunResult, render_system_prompt, run_agent
+from billing_agent.agent.providers import build_llm
 from billing_agent.agent.tools import Toolbox, mcp_tool_definitions
 from billing_agent.billing.tracker import TrackerEvent, poll_invoices
 from billing_agent.config import REPO_ROOT, Settings
@@ -43,14 +43,6 @@ class McpSession(Protocol):
 McpFactory = Callable[[], AbstractAsyncContextManager[McpSession]]
 
 
-def has_llm_credentials(settings: Settings) -> bool:
-    return bool(
-        (settings.anthropic_api_key and settings.anthropic_api_key.get_secret_value())
-        or os.environ.get("ANTHROPIC_API_KEY")
-        or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-    )
-
-
 class Runtime:
     def __init__(
         self,
@@ -73,14 +65,7 @@ class Runtime:
             school = SeedSchool(REPO_ROOT / seed, timezone=tenant.school.timezone, clock=clock)
         self.school = school
         self.store = store or Store(settings.database_path)
-        if llm is None and has_llm_credentials(settings):
-            key = (
-                settings.anthropic_api_key.get_secret_value()
-                if settings.anthropic_api_key
-                else None
-            )
-            llm = AnthropicLLM(api_key=key or None, model=settings.llm_model)
-        self.llm = llm
+        self.llm = llm if llm is not None else build_llm(settings)
         self.journal = CallJournal()
         self._mcp_factory = mcp_factory or (
             lambda: client_from_tenant(tenant, settings, self.journal)
@@ -99,7 +84,7 @@ class Runtime:
 
     async def run_event(self, event: Event) -> RunResult:
         if self.llm is None:
-            return RunResult(event, "Модель не подключена: нет ANTHROPIC_API_KEY.", 0, "no_llm")
+            return RunResult(event, "Модель не подключена: нет ключа API модели.", 0, "no_llm")
         async with self._run_lock, self._mcp_factory() as mcp:
             toolbox = Toolbox(
                 tenant=self.tenant,

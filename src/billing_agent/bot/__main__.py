@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from billing_agent.agent.providers import describe as describe_llm
 from billing_agent.bot.app import COMMANDS, build_bot, build_dispatcher
 from billing_agent.config import get_settings
 from billing_agent.notify import TelegramNotifier
@@ -26,7 +27,9 @@ async def main() -> None:
     )
     runtime = Runtime(settings, tenant, notifier=notifier)
     logging.getLogger(__name__).info(
-        "agent model: %s", "connected" if runtime.llm else "not configured (no ANTHROPIC_API_KEY)"
+        "agent model: %s (%s)",
+        "connected" if runtime.llm else "not configured: no API key",
+        describe_llm(settings),
     )
     dp = build_dispatcher(settings, tenant, runtime=runtime)
     await bot.delete_webhook(drop_pending_updates=False)

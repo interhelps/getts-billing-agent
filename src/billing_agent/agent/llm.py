@@ -1,5 +1,8 @@
 """Model provider behind one small interface, so tests run with a scripted model.
 
+Providers: ``AnthropicLLM`` (below) and ``OpenAICompatLLM`` (``openai_compat.py``, Nebius by
+default). ``FallbackLLM`` tries several in order.
+
 ``AnthropicLLM`` uses the Messages API (beta namespace for server-side refusal fallbacks):
 - ``claude-opus-5-5`` by default, adaptive thinking (always on for this model), effort ``medium``;
 - ``fallbacks: "default"`` so a safety decline is retried server-side on a fallback model;
@@ -8,11 +11,15 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import anthropic
+
+log = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -99,6 +106,51 @@ class AnthropicLLM:
         )
 
 
+class FallbackLLM:
+    """Tries models in order; the first answer wins. A model that failed is skipped for
+    ``cooldown`` seconds so every step of a run does not wait for the same timeout again.
+
+    All models in one chain must speak the same message format (all OpenAI-compatible, or all
+    Anthropic): a run can switch models between steps."""
+
+    def __init__(
+        self,
+        chain: Sequence[tuple[str, LLM]],
+        *,
+        cooldown: float = 120.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if not chain:
+            raise ValueError("empty model chain")
+        self.chain = list(chain)
+        self.cooldown = cooldown
+        self.clock = clock
+        self._failed_at: dict[str, float] = {}
+
+    def _order(self) -> list[tuple[str, LLM]]:
+        now = self.clock()
+        ready = [c for c in self.chain if now - self._failed_at.get(c[0], -1e18) >= self.cooldown]
+        cooling = [c for c in self.chain if c not in ready]
+        return ready + cooling  # cooling models still get a last try
+
+    async def create(
+        self, *, system: str, tools: Sequence[dict[str, Any]], messages: list[dict[str, Any]]
+    ) -> LLMResponse:
+        errors: list[str] = []
+        for name, llm in self._order():
+            try:
+                response = await llm.create(system=system, tools=tools, messages=messages)
+            except LLMUnavailableError as exc:
+                self._failed_at[name] = self.clock()
+                errors.append(str(exc))
+                log.warning("model %s failed (%s), trying the next one", name, exc)
+                continue
+            self._failed_at.pop(name, None)
+            response.model = response.model or name
+            return response
+        raise LLMUnavailableError("all models failed: " + "; ".join(errors))
+
+
 @dataclass
 class Block:
     """A content block with the same attributes as SDK blocks (for the scripted model)."""
@@ -112,6 +164,8 @@ class Block:
     def to_param(self) -> dict[str, Any]:
         if self.type == "tool_use":
             return {"type": "tool_use", "id": self.id, "name": self.name, "input": self.input}
+        if self.type == "reasoning":  # OpenAI-compatible reasoning models only
+            return {"type": "reasoning", "text": self.text}
         return {"type": "text", "text": self.text}
 
 
