@@ -1,0 +1,34 @@
+{
+  "captured_at": "2026-12-05T18:30:00+00:00",
+  "tool": "get_receipts",
+  "arguments": {
+    "refund_id": "32a66af6-0015-5001-8000-14ffd6a88603"
+  },
+  "is_error": false,
+  "data": {
+    "items": [
+      {
+        "id": "ra-32a66af7-0001-0050-d989-1f113b323766",
+        "type": "refund",
+        "payment_id": "32a6696b-000f-5001-8000-102a48db54b9",
+        "refund_id": "32a66af6-0015-5001-8000-14ffd6a88603",
+        "status": "pending",
+        "items": [
+          {
+            "description": "Занятие по английскому, 60 мин",
+            "amount": {
+              "value": "1500.00",
+              "currency": "RUB"
+            },
+            "vat_code": 1,
+            "quantity": 1.0,
+            "measure": "piece",
+            "payment_subject": "service",
+            "payment_mode": "full_payment"
+          }
+        ],
+        "tax_system_code": 2
+      }
+    ]
+  }
+}

@@ -9,8 +9,8 @@ The model decides *what* and *when*; this code decides *how much* and *whether i
   ``autonomy.max_auto_amount``. Level 2 (teacher approval): any refund, any autopay payment,
   a nonstandard quote, or a sum above the threshold.
 - Before every write: our store (one operation per quote). Refunds are also searched by tag in
-  ``get_refunds`` and re-check the refundable balance. Payments have no ``description`` in MCP, so
-  invoices and payments rely on the store alone.
+  ``get_refunds`` (refunds keep ``description``, checked 5 December) and re-check the refundable
+  balance. Payments have no ``description`` in MCP, so invoices and payments rely on the store.
 - Writes are never retried. After a lost ``create_payment`` response the guard lists candidate
   payments by amount and time for a person to confirm; it never records a guess.
 """

@@ -128,9 +128,18 @@
 - После потерянного ответа на `create_payment` guard не повторяет вызов и не записывает догадку: показывает платежи с той же суммой после момента вызова как кандидатов для человека.
 - Фикстуры: `tests/fixtures/get_invoice_paid.json`, `get_payment_paid.json`, `get_payments_one.json`, `get_receipts_paid.json`.
 
+### Проверено тестовым возвратом (5 декабря)
+
+- **У возвратов `description` есть** — в ответе `create_refund`, `get_refund` и `get_refunds`. Поиск возврата по метке `GETTS-XXXX` работает; guard на него опирается после потерянного ответа.
+- Элемент возврата: `id`, `payment_id`, `status`, `amount`, `created_at`, `description`. `create_refund` с чеком на 1500.00 из платежа 3000.00 сразу вернул `succeeded`.
+- **`get_refunds` отстаёт:** сразу после создания список показал `pending`, а `get_refund` — `succeeded`; через минуту список догнал. Остаток платежа поэтому считаем по `succeeded` + `pending`.
+- **В `get_payment` нет `refunded_amount`** — остаток к возврату только через `get_refunds(payment_id)`.
+- Чек возврата: `get_receipts(refund_id)` → `type: refund`, позиции как переданы; сначала `pending`, регистрация занимает минуты.
+- Фикстуры: `get_refunds_one.json`, `get_refund_done.json`, `get_receipts_refund.json`.
+
 ### Ещё проверить
 
-- **Есть ли `description` у возвратов** (`get_refunds`, `get_refund`). От этого зависит поиск возврата по метке после потерянного ответа; пока guard ищет, но не полагается. Проверить первым возвратом (шаг 4).
+- Время перехода чека возврата `pending` → `succeeded` (порядок минут).
 
 <!-- schemas:start -->
 

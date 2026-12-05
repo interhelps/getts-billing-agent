@@ -296,3 +296,15 @@ def test_real_payment_responses_have_no_description() -> None:
     item = receipt["items"][0]
     assert item["amount"]["value"] == "1500.00" and item["quantity"] == 2
     assert receipt["tax_system_code"] == 2 and item["vat_code"] == 1
+
+
+def test_real_refund_responses_carry_the_tag_and_reduce_the_balance() -> None:
+    """Captured from the test shop: refunds keep description, so the tag search works."""
+    fixtures = REPO_ROOT / "tests" / "fixtures"
+    refunds = json.loads((fixtures / "get_refunds_one.json").read_text())["data"]["items"]
+    payment = json.loads((fixtures / "get_payment_paid.json").read_text())["data"]
+    assert find_tag(refunds[0]["description"], "GETTS") is None  # probe tag P003 is not 4 chars
+    assert has_tag(refunds[0]["description"], "GETTS-P003")
+    assert refundable_balance(payment, refunds) == Decimal("1500.00")
+    receipt = json.loads((fixtures / "get_receipts_refund.json").read_text())["data"]["items"][0]
+    assert receipt["type"] == "refund" and receipt["refund_id"] == refunds[0]["id"]
