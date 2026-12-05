@@ -1,0 +1,11 @@
+{
+  "captured_at": "2026-12-05T16:27:48+00:00",
+  "tool": "get_refunds",
+  "arguments": {
+    "limit": 10
+  },
+  "is_error": false,
+  "data": {
+    "items": []
+  }
+}

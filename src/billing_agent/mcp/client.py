@@ -125,7 +125,7 @@ class YooKassaMCP:
 
     >>> async with YooKassaMCP(url, token) as mcp:
     ...     tools = await mcp.list_tools()
-    ...     page = await mcp.call_tool("get_payments_list", {"limit": 10})
+    ...     page = await mcp.call_tool("get_payments", {"limit": 10})
     """
 
     def __init__(

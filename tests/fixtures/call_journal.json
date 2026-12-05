@@ -1,0 +1,35 @@
+[
+  {
+    "at": "2026-12-05T16:27:49+00:00",
+    "tool": "get_payments",
+    "arguments": {
+      "limit": 10
+    },
+    "status": "ok",
+    "duration_ms": 315,
+    "attempt": 1,
+    "error": null
+  },
+  {
+    "at": "2026-12-05T16:27:49+00:00",
+    "tool": "get_refunds",
+    "arguments": {
+      "limit": 10
+    },
+    "status": "ok",
+    "duration_ms": 195,
+    "attempt": 1,
+    "error": null
+  },
+  {
+    "at": "2026-12-05T16:27:49+00:00",
+    "tool": "get_receipts",
+    "arguments": {
+      "limit": 10
+    },
+    "status": "ok",
+    "duration_ms": 159,
+    "attempt": 1,
+    "error": null
+  }
+]

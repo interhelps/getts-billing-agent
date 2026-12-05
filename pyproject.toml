@@ -30,6 +30,7 @@ packages = ["src/billing_agent"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra"
 markers = ["live: calls the real hackathon MCP server (needs YOOKASSA_MCP_TOKEN)"]
 

@@ -13,10 +13,10 @@ EXPECTED_TOOLS = {
     "get_invoice",
     "create_payment",
     "get_payment",
-    "get_payments_list",
+    "get_payments",
     "create_refund",
     "get_refund",
-    "get_refunds_list",
+    "get_refunds",
     "get_receipts",
 }
 
@@ -35,5 +35,5 @@ async def test_tools_list_and_payments_list() -> None:
     async with client_from_tenant(tenant, settings) as mcp:
         names = {t.name for t in await mcp.list_tools()}
         assert names >= EXPECTED_TOOLS
-        result = await mcp.call_tool("get_payments_list", {"limit": 1})
+        result = await mcp.call_tool("get_payments", {"limit": 1})
         assert not result.is_error, result.text

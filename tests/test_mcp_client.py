@@ -42,14 +42,14 @@ def test_empty_token_rejected() -> None:
 
 
 def test_read_tool_detection() -> None:
-    assert is_read_tool("get_payments_list")
+    assert is_read_tool("get_payments")
     assert not is_read_tool("create_payment")
 
 
 async def test_read_tool_is_retried_and_parsed() -> None:
     session = FakeSession(failures=2)
     client = make_client(session)
-    result = await client.call_tool("get_payments_list", {"limit": 5})
+    result = await client.call_tool("get_payments", {"limit": 5})
     assert len(session.calls) == 3
     assert result.data == {"items": [], "type": "list"}
     statuses = [e.status for e in client.journal.entries]

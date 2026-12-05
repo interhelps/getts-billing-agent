@@ -18,7 +18,7 @@ from billing_agent.tenants import load_tenant
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures"
 NOTES = REPO_ROOT / "docs" / "mcp-notes.md"
-SCHEMA_TOOLS = ("create_invoice", "create_refund", "create_payment", "get_receipts")
+SCHEMA_TOOLS = ("create_invoice", "create_refund", "create_payment")
 START, END = "<!-- schemas:start -->", "<!-- schemas:end -->"
 
 
@@ -91,8 +91,9 @@ async def capture(limit: int, write_notes: bool = True) -> None:
             },
         )
         calls: list[tuple[str, str, dict[str, Any]]] = [
-            ("get_payments_list", "get_payments_list.json", {"limit": limit}),
-            ("get_refunds_list", "get_refunds_list.json", {"limit": limit}),
+            ("get_payments", "get_payments.json", {"limit": limit}),
+            ("get_refunds", "get_refunds.json", {"limit": limit}),
+            ("get_receipts", "get_receipts.json", {"limit": limit}),
         ]
         names = {t.name for t in tools}
         for tool, filename, args in calls:
