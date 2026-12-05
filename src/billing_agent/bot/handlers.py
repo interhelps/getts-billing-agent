@@ -104,4 +104,9 @@ def build_router(
         if callback.message is not None:
             await callback.message.answer(texts.HOW_IT_WORKS)
 
+    # Last: anything not handled above gets a hint instead of silence.
+    @router.message()
+    async def on_other(message: Message) -> None:
+        await message.answer(texts.FREE_TEXT)
+
     return router

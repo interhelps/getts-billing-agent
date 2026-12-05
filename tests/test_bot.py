@@ -121,6 +121,12 @@ async def test_role_switch(bot: tuple[Bot, Recorder]) -> None:
     assert texts.ROLE_PARENT in rec.sent_texts()[0]
 
 
+async def test_free_text_gets_a_hint_not_silence(bot: tuple[Bot, Recorder]) -> None:
+    b, rec = bot
+    await feed(b, RoleStore(), message_update("Hello"))
+    assert rec.sent_texts() == [texts.FREE_TEXT]
+
+
 async def test_jury_button_answers_callback(bot: tuple[Bot, Recorder]) -> None:
     b, rec = bot
     await feed(b, RoleStore(), callback_update(CB_JURY))
