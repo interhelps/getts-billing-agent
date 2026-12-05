@@ -72,3 +72,50 @@
 - Есть ли в ответе `get_payments_list` поле `description` (нужно для поиска по метке) и какие фильтры по дате.
 - Время смены статуса чека `pending` → `succeeded`.
 - Тестовые карты для успешной оплаты и отказа — из документации ЮKassa по тестированию.
+
+## Точные схемы `create_invoice` и `create_refund`
+
+Статус на 5 декабря, 19:30 МСК: **не сверено с `tools/list`** — токен хакатона ещё не подключён. Ниже — базовая схема из публичной документации ([справочник инструментов](https://yookassa.ru/developers/payment-acceptance/integration-scenarios/mcp-server/tools)) и то, что добавляет хакатонная версия по документации организаторов. Блок между маркерами `schemas` перезапишет команда:
+
+```bash
+uv run python -m billing_agent.mcp.capture
+```
+
+### `create_invoice` — публичная версия
+
+| Параметр | Тип | Обязательно | Примечание |
+|---|---|---|---|
+| `amount.value` | string | да | `"1500.00"` |
+| `amount.currency` | string | да | `"RUB"` |
+| `expires_at` | string | да | ISO 8601 UTC, `2026-12-08T10:00:00.000Z`; максимум 30 дней |
+| `cart[]` | array | да | позиции счёта |
+| `cart[].description` | string | да | 1–128 символов |
+| `cart[].price.value` / `.currency` | string | да | **полная цена позиции** (не за единицу — сверить) |
+| `cart[].discount_price` | object | нет | цена со скидкой |
+| `cart[].quantity` | number | да | |
+| `description` | string | нет | ≤ 128 символов; сюда метка `GETTS-XXXX` |
+| `gateway_id` | string | условно | лучше заголовком `Mcp-Param-Gateway-Id`; у нас не нужен |
+
+Ответ: `id`, `status`, `amount`, `url` (страница счёта), `payment_details.{id,status}` после оплаты, `description`, `expires_at` (только для `pending`).
+
+Хакатонная версия добавляет `receipt` (поля — в разделе «Чеки» выше). Проверить по `tools/list`: где лежит `receipt` (верхний уровень или внутри корзины), совпадают ли `cart[]` и `receipt.items[]` по составу, и что значит `cart[].price` — цена за единицу или за всю позицию.
+
+### `create_refund` — только хакатонная версия
+
+В публичной версии инструмента нет: возвраты там только читаются (`get_refund`, `get_refunds_list`). По документации организаторов ожидаются:
+
+| Параметр | Тип | Обязательно | Примечание |
+|---|---|---|---|
+| `payment_id` | string | да | платёж в статусе `succeeded` |
+| `amount.value` / `.currency` | string | да | ≤ остатка платежа |
+| `description` | string | нет | ≤ 250 символов |
+| `receipt` | object | да (режим проверки чеков) | позиции — возвращаемые занятия, итог = сумма возврата |
+
+### Что уже известно о списках (для анти-дублей)
+
+- `get_payments_list`: фильтры `created_at_gte`, `created_at_lte` (ISO 8601), `payment_method`, `status`, `limit` 1–100 (по умолчанию 10), `next_cursor`. В элементах есть `description` — по нему ищем метку `GETTS-XXXX`.
+- `get_refunds_list`: те же фильтры по дате и статусу плюс `payment_id`.
+
+<!-- schemas:start -->
+_Пока пусто: заполнится из `tools/list` при первом запуске `billing_agent.mcp.capture` с токеном._
+<!-- schemas:end -->
