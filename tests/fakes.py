@@ -29,19 +29,20 @@ class FakeMCP:
     transport_error_on: set[str] = field(default_factory=set)
     """Tools that raise McpError *after* the server applied the call (lost response)."""
     tool_error_on: dict[str, str] = field(default_factory=dict)
+    clock: datetime | None = None
+    """Creation time for new payments; tests pin it to the guard's clock."""
 
     def writes(self, tool: str | None = None) -> list[dict[str, Any]]:
         return [a for t, a in self.calls if t.startswith("create_") and (tool is None or t == tool)]
 
-    def add_payment(self, amount: str, *, status: str = "succeeded", description: str = "") -> str:
+    def add_payment(self, amount: str, *, status: str = "succeeded") -> str:
+        # Like the real server (5 December): payments come back without "description".
         pid = _uuid()
         self.payments[pid] = {
             "id": pid,
             "status": status,
             "amount": {"value": amount, "currency": "RUB"},
-            "description": description,
-            "created_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "test": True,
+            "created_at": (self.clock or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         }
         return pid
 
@@ -116,9 +117,7 @@ class FakeMCP:
         return self.invoices[iid]
 
     def _create_payment(self, args: dict[str, Any]) -> dict[str, Any]:
-        pid = self.add_payment(
-            args["amount"]["value"], status="pending", description=args.get("description", "")
-        )
+        pid = self.add_payment(args["amount"]["value"], status="pending")
         return self.payments[pid]
 
     def _create_refund(self, args: dict[str, Any]) -> dict[str, Any] | str:

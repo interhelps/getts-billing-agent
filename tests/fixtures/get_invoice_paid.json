@@ -1,0 +1,21 @@
+{
+  "captured_at": "2026-12-05T18:40:00+00:00",
+  "tool": "get_invoice",
+  "arguments": {
+    "id": "in-32a66665-0000-0050-055b-3bb237f6c3fc"
+  },
+  "is_error": false,
+  "data": {
+    "id": "in-32a66665-0000-0050-055b-3bb237f6c3fc",
+    "status": "succeeded",
+    "amount": {
+      "value": "3000.00",
+      "currency": "RUB"
+    },
+    "payment_details": {
+      "id": "32a6696b-000f-5001-8000-102a48db54b9",
+      "status": "succeeded"
+    },
+    "description": "GETTS-P001 Занятия по английскому, 2 шт."
+  }
+}

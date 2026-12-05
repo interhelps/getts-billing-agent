@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -10,7 +11,14 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from billing_agent.billing.dedupe import ALPHABET, find_payment_by_tag, find_tag, has_tag, new_tag
+from billing_agent.billing.dedupe import (
+    ALPHABET,
+    find_payment_candidates,
+    find_refund_by_tag,
+    find_tag,
+    has_tag,
+    new_tag,
+)
 from billing_agent.billing.money import MoneyError, amount_obj, fmt, parse_amount, to_money
 from billing_agent.billing.pricing import ChargeLine, PricingError, quote_charge
 from billing_agent.billing.receipt import (
@@ -29,6 +37,7 @@ from billing_agent.billing.refunds import (
     quote_package_refund,
     refundable_balance,
 )
+from billing_agent.config import REPO_ROOT
 from billing_agent.tenants import Tenant
 from tests.conftest import NOW
 from tests.fakes import FakeMCP
@@ -248,13 +257,42 @@ def test_tags_are_unambiguous_and_matched_exactly() -> None:
         new_tag("getts")
 
 
-async def test_find_payment_by_tag_pages_and_skips_canceled() -> None:
-    mcp = FakeMCP(page_size=2)
-    for n in range(5):
-        mcp.add_payment("100.00", description=f"GETTS-AAA{n + 2} other")
-    mcp.add_payment("100.00", status="canceled", description="GETTS-K7QM first try")
-    target = mcp.add_payment("100.00", description="GETTS-K7QM paid")
-    found = await find_payment_by_tag(mcp.call_tool, "GETTS-K7QM", now=datetime.now(UTC))
-    assert found is not None and found["id"] == target
-    assert len([c for c in mcp.calls if c[0] == "get_payments"]) == 4
-    assert await find_payment_by_tag(mcp.call_tool, "GETTS-ZZZZ", now=datetime.now(UTC)) is None
+async def test_payment_candidates_match_amount_and_time_only() -> None:
+    mcp = FakeMCP(page_size=2, clock=NOW)
+    for _ in range(3):
+        mcp.add_payment("100.00")
+    mcp.add_payment("11200.00", status="canceled")
+    target = mcp.add_payment("11200.00")
+    found = await find_payment_candidates(
+        mcp.call_tool, amount="11200.00", since=NOW - timedelta(minutes=1)
+    )
+    assert [p["id"] for p in found] == [target]
+    assert len([c for c in mcp.calls if c[0] == "get_payments"]) == 3
+    later = await find_payment_candidates(
+        mcp.call_tool, amount="11200.00", since=NOW + timedelta(minutes=1)
+    )
+    assert later == []
+
+
+async def test_refund_found_by_tag() -> None:
+    mcp = FakeMCP()
+    pid = mcp.add_payment("3000.00")
+    mcp.add_refund(pid, "1500.00", description="GETTS-AAA2 other")
+    rid = mcp.add_refund(pid, "1500.00", description="GETTS-K7QM Возврат")
+    found = await find_refund_by_tag(mcp.call_tool, "GETTS-K7QM", payment_id=pid)
+    assert found is not None and found["id"] == rid
+    assert await find_refund_by_tag(mcp.call_tool, "GETTS-ZZZZ", payment_id=pid) is None
+
+
+def test_real_payment_responses_have_no_description() -> None:
+    """Why tags cannot be searched in payments (captured from the test shop, 5 December)."""
+    fixtures = REPO_ROOT / "tests" / "fixtures"
+    payment = json.loads((fixtures / "get_payment_paid.json").read_text())["data"]
+    listed = json.loads((fixtures / "get_payments_one.json").read_text())["data"]["items"][0]
+    invoice = json.loads((fixtures / "get_invoice_paid.json").read_text())["data"]
+    assert "description" not in payment and "description" not in listed
+    assert invoice["payment_details"]["id"] == payment["id"]
+    receipt = json.loads((fixtures / "get_receipts_paid.json").read_text())["data"]["items"][0]
+    item = receipt["items"][0]
+    assert item["amount"]["value"] == "1500.00" and item["quantity"] == 2
+    assert receipt["tax_system_code"] == 2 and item["vat_code"] == 1

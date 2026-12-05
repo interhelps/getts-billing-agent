@@ -8,9 +8,11 @@ The model decides *what* and *when*; this code decides *how much* and *whether i
 - Level 1 (autonomous): a regular invoice from the price list at or below
   ``autonomy.max_auto_amount``. Level 2 (teacher approval): any refund, any autopay payment,
   a nonstandard quote, or a sum above the threshold.
-- Before every write: our store, then the tag in YooKassa. A refund also re-checks the
-  refundable balance of the payment.
-- Writes are never retried. After a transport error the tag search decides what happened.
+- Before every write: our store (one operation per quote). Refunds are also searched by tag in
+  ``get_refunds`` and re-check the refundable balance. Payments have no ``description`` in MCP, so
+  invoices and payments rely on the store alone.
+- Writes are never retried. After a lost ``create_payment`` response the guard lists candidate
+  payments by amount and time for a person to confirm; it never records a guess.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 
-from billing_agent.billing.dedupe import find_payment_by_tag, find_refund_by_tag
+from billing_agent.billing.dedupe import find_payment_candidates, find_refund_by_tag
 from billing_agent.billing.money import amount_obj, parse_amount
 from billing_agent.billing.receipt import (
     Customer,
@@ -218,13 +220,10 @@ class Guard:
         )
 
     async def _find_remote(self, quote: Quote) -> dict[str, Any] | None:
-        call = self.mcp.call_tool
-        if quote.kind == "refund":
-            assert quote.payment_id
-            return await find_refund_by_tag(call, quote.tag, payment_id=quote.payment_id)
-        now = self.clock()
-        window = max(timedelta(hours=48), now - quote.created_at + timedelta(hours=1))
-        return await find_payment_by_tag(call, quote.tag, now=now, window=window)
+        if quote.kind != "refund":
+            return None  # payments and invoices carry no searchable description in MCP
+        assert quote.payment_id
+        return await find_refund_by_tag(self.mcp.call_tool, quote.tag, payment_id=quote.payment_id)
 
     async def _list_all(self, tool: str, args: dict[str, Any]) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
@@ -299,23 +298,11 @@ class Guard:
             args = self._build_args(quote, extra)
         except (ReceiptError, ValueError) as exc:
             return GuardResult("rejected", tool, quote_id=quote.id, level=level, reason=str(exc))
+        started = self.clock()
         try:
             res = await self.mcp.call_tool(tool, args)
         except McpError as exc:
-            # Outcome unknown: never retry a write. Look for the tag instead.
-            try:
-                found = await self._find_remote(quote)
-            except (LookupError, McpError):
-                found = None
-            if found is not None:
-                return self._record_and_report(quote, found, "ok", level)
-            return GuardResult(
-                "unknown",
-                tool,
-                quote_id=quote.id,
-                level=level,
-                reason=f"{exc}; the operation was not found by its tag yet, do not repeat it",
-            )
+            return await self._lost_response(quote, exc, started, level)
         if res.is_error:
             return GuardResult(
                 "error", tool, quote_id=quote.id, level=level, reason=redact(res.text)[:300]
@@ -329,6 +316,34 @@ class Guard:
                 reason="YooKassa answered without an operation id",
             )
         return self._record_and_report(quote, res.data, "ok", level)
+
+    async def _lost_response(
+        self, quote: Quote, exc: McpError, started: datetime, level: int
+    ) -> GuardResult:
+        """The write may or may not have happened. Never retry; find out what we can."""
+        tool = quote.tool
+        candidates: list[dict[str, Any]] = []
+        try:
+            if quote.kind == "refund":
+                found = await self._find_remote(quote)
+                if found is not None:
+                    return self._record_and_report(quote, found, "ok", level)
+            elif quote.kind == "payment":
+                candidates = await find_payment_candidates(
+                    self.mcp.call_tool,
+                    amount=f"{quote.total:.2f}",
+                    since=started - timedelta(minutes=1),
+                )
+        except (LookupError, McpError):
+            pass
+        return GuardResult(
+            "unknown",
+            tool,
+            quote_id=quote.id,
+            level=level,
+            data={"candidates": [c.get("id") for c in candidates]} if candidates else None,
+            reason=f"{exc}; outcome unknown, do not repeat it; ask the teacher to check",
+        )
 
     def _record_and_report(
         self, quote: Quote, op: dict[str, Any], status: Status, level: int

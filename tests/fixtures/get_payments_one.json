@@ -1,0 +1,21 @@
+{
+  "captured_at": "2026-12-05T18:40:00+00:00",
+  "tool": "get_payments",
+  "arguments": {
+    "limit": 10
+  },
+  "is_error": false,
+  "data": {
+    "items": [
+      {
+        "id": "32a6696b-000f-5001-8000-102a48db54b9",
+        "status": "succeeded",
+        "amount": {
+          "value": "3000.00",
+          "currency": "RUB"
+        },
+        "created_at": "2026-12-05T18:19:23.616Z"
+      }
+    ]
+  }
+}

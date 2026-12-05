@@ -1,8 +1,9 @@
 """Duplicate protection with tags like ``GETTS-A1B2``.
 
 ``create_payment`` in MCP is not idempotent, so every write carries a tag in its description.
-Our own store is the first source of truth; the tag search in YooKassa is the second check
-(after a timeout on a write, or after a restart).
+Our own store is the first source of truth. YooKassa can be searched by tag only for refunds:
+``get_payment`` and ``get_payments`` return no ``description`` (checked on 5 December), so a lost
+``create_payment`` response can only be matched by amount and time, as a candidate for a person.
 """
 
 from __future__ import annotations
@@ -10,13 +11,12 @@ from __future__ import annotations
 import re
 import secrets
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 # No 0/O and 1/I: tags are read aloud and typed by people.
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 TAG_LEN = 4
-SEARCH_WINDOW = timedelta(hours=48)
 PAGE_LIMIT = 100
 MAX_PAGES = 20
 
@@ -74,12 +74,29 @@ async def _scan(call: CallTool, tool: str, base: dict[str, Any], tag: str) -> di
     return None
 
 
-async def find_payment_by_tag(
-    call: CallTool, tag: str, *, now: datetime, window: timedelta = SEARCH_WINDOW
-) -> dict[str, Any] | None:
-    """A payment (not canceled) created in the last ``window`` whose description has ``tag``."""
-    since = (now - window).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    return await _scan(call, "get_payments", {"created_at_gte": since}, tag)
+async def find_payment_candidates(
+    call: CallTool, *, amount: str, since: datetime
+) -> list[dict[str, Any]]:
+    """Payments (not canceled) for exactly ``amount`` created at or after ``since``.
+
+    Payments carry no description, so this is a guess for a person to confirm, never proof."""
+    found: list[dict[str, Any]] = []
+    cursor: str | None = None
+    base = {"created_at_gte": since.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+    for _ in range(MAX_PAGES):
+        args = dict(base, limit=PAGE_LIMIT, **({"cursor": cursor} if cursor else {}))
+        result = await call("get_payments", args)
+        if getattr(result, "is_error", False):
+            raise LookupError("get_payments failed during the candidate search")
+        items, cursor = _items(getattr(result, "data", None))
+        found.extend(
+            i
+            for i in items
+            if i.get("status") != "canceled" and (i.get("amount") or {}).get("value") == amount
+        )
+        if not cursor:
+            break
+    return found
 
 
 async def find_refund_by_tag(call: CallTool, tag: str, *, payment_id: str) -> dict[str, Any] | None:

@@ -26,7 +26,7 @@ def store() -> Store:
 
 @pytest.fixture
 def mcp() -> FakeMCP:
-    return FakeMCP()
+    return FakeMCP(clock=NOW)
 
 
 @pytest.fixture
@@ -131,13 +131,16 @@ async def test_same_quote_never_creates_twice(
     assert len(mcp.writes()) == 1
 
 
-async def test_tag_found_in_yookassa_blocks_a_new_write(
+async def test_refund_tag_found_in_yookassa_blocks_a_new_refund(
     guard: Guard, tenant: Tenant, store: Store, mcp: FakeMCP
 ) -> None:
-    q = _invoice(tenant, store)
-    pid = mcp.add_payment("4500.00", description=f"{q.tag} paid earlier")
-    res = await guard.call("create_invoice", {"quote_id": q.id})
-    assert res.status == "duplicate" and res.data["id"] == pid
+    pid = mcp.add_payment("11200.00")
+    q = _package_refund(tenant, store, pid)
+    rid = mcp.add_refund(pid, "5200.00", description=f"{q.tag} Возврат")
+    res = await guard.call("create_refund", {"quote_id": q.id})
+    assert res.approval_id
+    out = await guard.resolve_approval(res.approval_id, approve=True, by="teacher")
+    assert out.status == "duplicate" and out.data["id"] == rid
     assert mcp.writes() == []
 
 
@@ -232,7 +235,7 @@ async def test_autopay_payment_needs_approval(
     assert sent["payment_method_id"] == "pm-1" and sent["amount"]["value"] == "11200.00"
 
 
-async def test_lost_write_response_is_not_retried_and_is_found_by_tag(
+async def test_lost_payment_response_is_not_retried_and_lists_candidates(
     guard: Guard, tenant: Tenant, store: Store, mcp: FakeMCP
 ) -> None:
     q = quote_charge(
@@ -245,7 +248,22 @@ async def test_lost_write_response_is_not_retried_and_is_found_by_tag(
     store.save_quote(q)
     mcp.transport_error_on.add("create_payment")
     res = await guard.call("create_payment", {"quote_id": q.id})
-    assert res.status == "ok" and len(mcp.writes()) == 1
+    # payments have no description in MCP: a same-amount payment is a candidate, not proof
+    assert res.status == "unknown" and len(mcp.writes()) == 1
+    assert res.data == {"candidates": list(mcp.payments)}
+    assert store.operation_for(q.id) is None
+
+
+async def test_lost_refund_response_is_found_by_tag(
+    guard: Guard, tenant: Tenant, store: Store, mcp: FakeMCP
+) -> None:
+    pid = mcp.add_payment("11200.00")
+    q = _package_refund(tenant, store, pid)
+    mcp.transport_error_on.add("create_refund")
+    res = await guard.call("create_refund", {"quote_id": q.id})
+    assert res.approval_id
+    out = await guard.resolve_approval(res.approval_id, approve=True, by="teacher")
+    assert out.status == "ok" and len(mcp.writes()) == 1
     assert store.operation_for(q.id) is not None
 
 
