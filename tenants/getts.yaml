@@ -1,0 +1,65 @@
+# Профиль школы. Второй клиент = второй такой файл (tenants/demo-school.yaml), код не меняется.
+# Запуск: TENANT=getts (имя файла без .yaml). Секретов здесь нет — только имена переменных окружения.
+
+school:
+  id: getts
+  name: "GETTS"
+  timezone: "Europe/Moscow"
+  tone: "дружелюбно и спокойно, как заботливый администратор школы; без восклицательных знаков и давления"
+  rules: |
+    - Счёт за разовые занятия выставляется по итогам недели, в понедельник.
+    - Пакет оплачивается вперёд; счёт на продление — когда осталось 1 занятие.
+    - Срок оплаты счёта — 3 дня.
+  refund_policy: |
+    - Занятие, отменённое учеником не позднее чем за 24 часа, возвращается полностью.
+    - Отмена менее чем за 24 часа — без возврата, можно перенести один раз.
+    - Неиспользованные занятия пакета возвращаются по цене разового занятия минус уже проведённые.
+
+mcp:
+  url: "https://mcp.yookassa.ru/hackathon"
+  token_env: "YOOKASSA_MCP_TOKEN"
+
+data_source:
+  kind: seed                     # seed | getts_api
+  seed_path: "data/seed/getts.json"
+
+# TODO: заменить на реальный прайс GETTS. Суммы — строки, считаются как Decimal.
+prices:
+  lesson_60:
+    title: "Занятие по английскому, 60 мин"
+    price: "1500.00"
+  package_8:
+    title: "Пакет 8 занятий по английскому"
+    price: "11200.00"
+    lessons: 8
+
+receipt:
+  # TODO: проверить в первый час на тестовом магазине; для боевого запуска — у бухгалтера.
+  tax_system_code: 2             # 2 — УСН «доходы» (проверить)
+  vat_code: 1                    # 1 — без НДС (проверить)
+  payment_subject: "service"
+  payment_mode_by_kind:
+    lessons_done: "full_payment"
+    package_prepaid: "full_prepayment"
+  measure: "piece"
+  internet: true
+
+autonomy:
+  max_auto_amount: "12000.00"    # выше — только через подтверждение преподавателя
+  require_approval:
+    - refund
+    - autopay
+    - nonstandard_invoice
+
+reminders:
+  max_per_invoice: 2
+  min_hours_between: 24
+  quiet_hours: ["21:00", "09:00"]  # не писать родителям в это время
+
+invoice:
+  expires_in_days: 3
+  description_prefix: "GETTS"    # метка вида GETTS-A1B2 добавляется кодом
+
+telegram:
+  teacher_chat_env: "TEACHER_CHAT_ID"
+  owner_chat_env: "OWNER_CHAT_ID"
