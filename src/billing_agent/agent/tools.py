@@ -26,6 +26,25 @@ from billing_agent.tenants import Tenant
 log = logging.getLogger(__name__)
 
 MESSAGE_KINDS = ("invoice", "reminder", "reply", "thanks", "info")
+
+
+def in_quiet_hours(tenant: Tenant, now: datetime) -> bool:
+    """True when the school does not write to parents (``reminders.quiet_hours``, local time)."""
+    start_s, end_s = tenant.reminders.quiet_hours
+    start, end = time.fromisoformat(start_s), time.fromisoformat(end_s)
+    t = now.time()
+    return t >= start or t < end if start > end else start <= t < end
+
+
+def quiet_hours_end(tenant: Tenant, now: datetime) -> datetime:
+    """The next moment parents may be written to (``now`` itself outside quiet hours)."""
+    if not in_quiet_hours(tenant, now):
+        return now
+    end = time.fromisoformat(tenant.reminders.quiet_hours[1])
+    candidate = now.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
+    return candidate if candidate > now else candidate + timedelta(days=1)
+
+
 CONTEXT_DAYS = 35
 MAX_MESSAGES = 10
 
@@ -361,10 +380,7 @@ class Toolbox:
         return out
 
     def _quiet_now(self) -> bool:
-        start_s, end_s = self.tenant.reminders.quiet_hours
-        start, end = time.fromisoformat(start_s), time.fromisoformat(end_s)
-        now = self.school.now().time()
-        return now >= start or now < end if start > end else start <= now < end
+        return in_quiet_hours(self.tenant, self.school.now())
 
     def render(self, text: str, student_id: str) -> str:
         student = self._student(student_id)

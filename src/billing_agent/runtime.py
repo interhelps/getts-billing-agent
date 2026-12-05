@@ -19,7 +19,12 @@ from mcp.types import Tool
 from billing_agent.agent.llm import LLM
 from billing_agent.agent.loop import Event, RunResult, render_system_prompt, run_agent
 from billing_agent.agent.providers import build_llm
-from billing_agent.agent.tools import Toolbox, mcp_tool_definitions
+from billing_agent.agent.tools import (
+    Toolbox,
+    in_quiet_hours,
+    mcp_tool_definitions,
+    quiet_hours_end,
+)
 from billing_agent.billing.tracker import TrackerEvent, poll_invoices
 from billing_agent.config import REPO_ROOT, Settings
 from billing_agent.getts.adapter import SchoolData
@@ -119,6 +124,50 @@ class Runtime:
                 log.exception("payment tracker poll failed")
             await asyncio.sleep(interval)
 
+    async def run_followups(self, max_students: int = 3) -> list[RunResult]:
+        """Runs the agent for follow-ups that are due: one run per student, all of that
+        student's due follow-ups in one event. At most ``max_students`` runs per call; the rest
+        wait for the next call. Without a model nothing is claimed."""
+        if self.llm is None:
+            return []
+        by_student: dict[str, list[tuple[int, str, str]]] = {}
+        for fid, student_id, due_at, reason in self.store.due_followups(self.school.now()):
+            by_student.setdefault(student_id, []).append((fid, due_at, reason))
+        results = []
+        for student_id, items in list(by_student.items())[:max_students]:
+            ids = self.store.claim_followups([fid for fid, _, _ in items])
+            if not ids:
+                continue
+            event = Event(
+                "followup_due",
+                {
+                    "student_id": student_id,
+                    "followups": [
+                        {"followup_id": fid, "due_at": due_at, "reason": reason}
+                        for fid, due_at, reason in items
+                        if fid in ids
+                    ],
+                },
+            )
+            try:
+                result = await self.run_event(event)
+            except Exception:
+                self.store.reopen_followups(ids)
+                raise
+            if result.stop in ("llm_unavailable", "no_llm"):
+                self.store.reopen_followups(ids)
+            log.info("followup run student=%s ids=%s stop=%s", student_id, ids, result.stop)
+            results.append(result)
+        return results
+
+    async def followup_loop(self, interval: float = 60.0) -> None:
+        while True:
+            try:
+                await self.run_followups()
+            except Exception:
+                log.exception("follow-up run failed")
+            await asyncio.sleep(interval)
+
     async def resolve_approval(self, approval_id: str, *, approve: bool, by: str) -> GuardResult:
         async with self._run_lock, self._mcp_factory() as mcp:
             result = await self.guard(mcp).resolve_approval(approval_id, approve=approve, by=by)
@@ -136,6 +185,17 @@ class Runtime:
         student = self.school.student(student_id)
         if student is None or not op.get("url"):
             return
+        now = self.school.now()
+        if in_quiet_hours(self.tenant, now):
+            # Quiet hours: the follow-up runner sends the link when they end.
+            self.store.add_followup(
+                student_id,
+                quiet_hours_end(self.tenant, now),
+                f"Счёт {op.get('id')} на {total} ₽ подтверждён преподавателем ночью. "
+                "Отправь родителю ссылку на оплату (url в open_invoices),"
+                " если счёт ещё не оплачен.",
+            )
+            return
         parent = self.school.display_name(student.parent_id)
         child = self.school.display_name(student_id).split()[0]
         await self.notifier.send(
@@ -150,11 +210,19 @@ class Runtime:
 
 
 @contextlib.asynccontextmanager
-async def running_tracker(runtime: Runtime, interval: float) -> Any:
-    task = asyncio.create_task(runtime.tracker_loop(interval), name="payment-tracker")
+async def running_tracker(
+    runtime: Runtime, interval: float, followup_interval: float = 60.0
+) -> Any:
+    """Background loops: payment tracker (code only) and follow-up runner (agent runs)."""
+    tasks = [
+        asyncio.create_task(runtime.tracker_loop(interval), name="payment-tracker"),
+        asyncio.create_task(runtime.followup_loop(followup_interval), name="followups"),
+    ]
     try:
-        yield task
+        yield tasks
     finally:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task

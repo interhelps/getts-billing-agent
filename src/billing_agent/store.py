@@ -244,6 +244,23 @@ class Store:
             )
         ]
 
+    def claim_followups(self, ids: list[int]) -> list[int]:
+        """Marks follow-ups done before their run, so a crash never runs one twice.
+        Returns the IDs this call claimed (one already claimed elsewhere is skipped)."""
+        claimed = []
+        for fid in ids:
+            cur = self._db.execute(
+                "UPDATE followups SET done = 1 WHERE id = ? AND done = 0", (fid,)
+            )
+            if cur.rowcount:
+                claimed.append(fid)
+        return claimed
+
+    def reopen_followups(self, ids: list[int]) -> None:
+        """Puts claimed follow-ups back, for when no model could run them."""
+        for fid in ids:
+            self._db.execute("UPDATE followups SET done = 0 WHERE id = ?", (fid,))
+
     # approvals
     def add_approval(
         self, quote_id: str, tool: str, extra: dict[str, Any], reason: str
