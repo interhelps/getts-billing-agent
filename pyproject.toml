@@ -5,10 +5,13 @@ description = "Payment and refund agent for the GETTS online school on YooKassa 
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    "aiogram>=3.34,<4",
+    "fastapi>=0.165",
     "mcp>=2.3,<3",
     "pydantic>=2.10",
     "pydantic-settings>=2.16",
     "pyyaml>=6.0",
+    "uvicorn[standard]>=0.38",
 ]
 
 [dependency-groups]
@@ -18,6 +21,7 @@ dev = [
     "ruff>=0.14",
     "mypy>=1.18",
     "types-pyyaml",
+    "httpx>=0.29.0",
 ]
 
 [build-system]
