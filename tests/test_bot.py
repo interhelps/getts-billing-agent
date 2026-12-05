@@ -180,3 +180,15 @@ def test_webhook_accepts_good_secret(client: tuple[TestClient, AsyncMock]) -> No
     )
     assert r.status_code == 200
     feed_update.assert_awaited_once()
+
+
+async def test_scan_is_for_the_teacher_only(bot: tuple[Bot, Recorder]) -> None:
+    b, rec = bot
+    await feed(b, RoleStore(), message_update("/scan"))
+    assert rec.sent_texts() == [texts.SCAN_TEACHER_ONLY]
+
+
+async def test_scan_without_agent_says_so(bot: tuple[Bot, Recorder]) -> None:
+    b, rec = bot
+    await feed(b, RoleStore(), message_update("/scan", chat_id=1001))
+    assert rec.sent_texts() == [texts.NO_AGENT]

@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     llm_provider: str = "anthropic"
     anthropic_api_key: SecretStr | None = None
     llm_model: str | None = None
+    tracker_interval_seconds: float = 15.0
 
     telegram_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None

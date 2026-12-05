@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
+from types import TracebackType
 from typing import Any
 
+from mcp.types import Tool
+
 from billing_agent.mcp.client import McpError, ToolCallResult
+
+TOOLS_FIXTURE = Path(__file__).parent / "fixtures" / "tools_list.json"
 
 
 def _uuid() -> str:
@@ -31,6 +38,43 @@ class FakeMCP:
     tool_error_on: dict[str, str] = field(default_factory=dict)
     clock: datetime | None = None
     """Creation time for new payments; tests pin it to the guard's clock."""
+    receipts: list[dict[str, Any]] = field(default_factory=list)
+    sessions: int = 0
+
+    # session protocol, like YooKassaMCP
+    async def __aenter__(self) -> FakeMCP:
+        self.sessions += 1
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        return None
+
+    async def list_tools(self) -> list[Tool]:
+        raw = json.loads(TOOLS_FIXTURE.read_text())
+        tools = raw if isinstance(raw, list) else raw.get("tools", raw)
+        return [Tool.model_validate(t) for t in tools]
+
+    def pay_invoice(self, invoice_id: str, *, receipt: str | None = "pending") -> str:
+        """The parent pays on the YooKassa page: payment + receipt (status as given)."""
+        inv = self.invoices[invoice_id]
+        pid = self.add_payment(inv["amount"]["value"])
+        inv.update(status="succeeded", payment_details={"id": pid, "status": "succeeded"})
+        inv.pop("url", None)
+        if receipt:
+            self.receipts.append(
+                {"id": "ra-" + _uuid(), "type": "payment", "payment_id": pid, "status": receipt}
+            )
+        return pid
+
+    def set_receipt_status(self, payment_id: str, status: str) -> None:
+        for r in self.receipts:
+            if r.get("payment_id") == payment_id:
+                r["status"] = status
 
     def writes(self, tool: str | None = None) -> list[dict[str, Any]]:
         return [a for t, a in self.calls if t.startswith("create_") and (tool is None or t == tool)]
@@ -97,6 +141,17 @@ class FakeMCP:
             if r["payment_id"] == args.get("payment_id", r["payment_id"])
         ]
         return self._page(items, args)
+
+    def _get_receipts(self, args: dict[str, Any]) -> dict[str, Any]:
+        items = [
+            r
+            for r in self.receipts
+            if all(r.get(k) == args[k] for k in ("payment_id", "refund_id") if k in args)
+        ]
+        return self._page(items, args)
+
+    def _get_refund(self, args: dict[str, Any]) -> dict[str, Any] | str:
+        return self.refunds.get(args["id"]) or "not_found"
 
     def _get_invoice(self, args: dict[str, Any]) -> dict[str, Any] | str:
         return self.invoices.get(args["id"]) or "not_found"

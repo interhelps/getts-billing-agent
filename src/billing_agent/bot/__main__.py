@@ -11,6 +11,8 @@ import logging
 
 from billing_agent.bot.app import COMMANDS, build_bot, build_dispatcher
 from billing_agent.config import get_settings
+from billing_agent.notify import TelegramNotifier
+from billing_agent.runtime import Runtime, running_tracker
 from billing_agent.tenants import load_tenant
 
 
@@ -19,10 +21,18 @@ async def main() -> None:
     logging.basicConfig(level=settings.log_level)
     tenant = load_tenant(settings=settings)
     bot = build_bot(settings)
-    dp = build_dispatcher(settings, tenant)
+    notifier = TelegramNotifier(
+        bot, teacher_chat_id=settings.teacher_chat_id, owner_chat_id=settings.owner_chat_id
+    )
+    runtime = Runtime(settings, tenant, notifier=notifier)
+    logging.getLogger(__name__).info(
+        "agent model: %s", "connected" if runtime.llm else "not configured (no ANTHROPIC_API_KEY)"
+    )
+    dp = build_dispatcher(settings, tenant, runtime=runtime)
     await bot.delete_webhook(drop_pending_updates=False)
     await bot.set_my_commands(COMMANDS)
-    await dp.start_polling(bot)
+    async with running_tracker(runtime, settings.tracker_interval_seconds):
+        await dp.start_polling(bot)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ ROLES = (ROLE_TEACHER, ROLE_PARENT, ROLE_OWNER)
 
 BTN_TRY_AS_JURY = "Попробовать как жюри"
 BTN_HOW_IT_WORKS = "Как это работает"
+BTN_SCAN = "Рассчитать неделю"
 
 
 def start_text(school_name: str, role: str | None) -> str:
@@ -37,7 +38,10 @@ JURY_SOON = (
     "тестового магазина. Загляните чуть позже."
 )
 
-HELP = "/start — начало\n/role — сменить роль (демо)\n/help — эта справка"
+HELP = (
+    "/start — начало\n/scan — рассчитать неделю (преподаватель)\n"
+    "/role — сменить роль (демо)\n/help — эта справка"
+)
 
 CHOOSE_ROLE = "Выберите роль для демо:"
 
@@ -49,3 +53,26 @@ FREE_TEXT = (
 
 def role_set(role: str) -> str:
     return f"Роль: <b>{role}</b>."
+
+
+SCAN_STARTED = "Считаю неделю: смотрю занятия, оплаты и переписку. Это займёт до минуты."
+SCAN_TEACHER_ONLY = "Расчёт недели запускает преподаватель. Смените роль: /role."
+SCAN_BUSY = "Агент уже работает над прошлым запросом. Подождите минуту."
+NO_AGENT = "Агент ещё не подключён на этом стенде."
+APPROVE_TEACHER_ONLY = "Подтверждать операции может только преподаватель."
+
+
+def scan_done(summary: str, tool_calls: int, stop: str) -> str:
+    tail = "" if stop == "end_turn" else f"\n\n(Прогон остановлен: {stop})"
+    return (
+        f"<b>Итог расчёта</b>\n{summary or 'Готово.'}\n\nШагов с инструментами: {tool_calls}.{tail}"
+    )
+
+
+def approval_result(status: str, reason: str | None) -> str:
+    return {
+        "ok": "✅ Подтверждено и выполнено.",
+        "duplicate": "✅ Уже было выполнено раньше, повтор не создан.",
+        "rejected": f"Отклонено: {reason or 'без причины'}.",
+        "pending_approval": "Ожидает подтверждения.",
+    }.get(status, f"Не получилось: {reason or status}.")

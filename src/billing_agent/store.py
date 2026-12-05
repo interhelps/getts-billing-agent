@@ -32,7 +32,31 @@ CREATE TABLE IF NOT EXISTS operations (
     operation_id TEXT NOT NULL,
     status TEXT,
     url TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    student_id TEXT,
+    payment_id TEXT,
+    receipt_status TEXT,
+    closed_at TEXT,
+    alerted TEXT
+);
+CREATE TABLE IF NOT EXISTS paid_lessons (
+    lesson_id TEXT PRIMARY KEY,
+    quote_id TEXT NOT NULL REFERENCES quotes(id),
+    paid_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    sent_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS followups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id TEXT NOT NULL,
+    due_at TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY,
@@ -59,6 +83,17 @@ class Operation:
     operation_id: str
     status: str | None
     url: str | None
+    student_id: str | None = None
+    payment_id: str | None = None
+    receipt_status: str | None = None
+    closed_at: str | None = None
+    alerted: str | None = None
+
+
+_OP_COLS = (
+    "quote_id, tool, operation_id, status, url, student_id, payment_id, receipt_status,"
+    " closed_at, alerted"
+)
 
 
 @dataclass(frozen=True)
@@ -100,27 +135,114 @@ class Store:
 
     # operations
     def record_operation(
-        self, quote_id: str, tool: str, operation_id: str, status: str | None, url: str | None
+        self,
+        quote_id: str,
+        tool: str,
+        operation_id: str,
+        status: str | None,
+        url: str | None,
+        *,
+        student_id: str | None = None,
     ) -> Operation:
         try:
             self._db.execute(
-                "INSERT INTO operations (quote_id, tool, operation_id, status, url, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (quote_id, tool, operation_id, status, url, _now()),
+                "INSERT INTO operations"
+                " (quote_id, tool, operation_id, status, url, created_at, student_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (quote_id, tool, operation_id, status, url, _now(), student_id),
             )
         except sqlite3.IntegrityError as exc:
             raise DuplicateOperationError(f"quote {quote_id} already has an operation") from exc
-        return Operation(quote_id, tool, operation_id, status, url)
+        return Operation(quote_id, tool, operation_id, status, url, student_id)
 
     def operation_for(self, quote_id: str) -> Operation | None:
         row = self._db.execute(
-            "SELECT quote_id, tool, operation_id, status, url FROM operations WHERE quote_id = ?",
-            (quote_id,),
+            f"SELECT {_OP_COLS} FROM operations WHERE quote_id = ?", (quote_id,)
         ).fetchone()
         return Operation(*row) if row else None
 
-    def update_operation_status(self, quote_id: str, status: str) -> None:
-        self._db.execute("UPDATE operations SET status = ? WHERE quote_id = ?", (status, quote_id))
+    def operation_by_id(self, operation_id: str) -> Operation | None:
+        row = self._db.execute(
+            f"SELECT {_OP_COLS} FROM operations WHERE operation_id = ? OR payment_id = ?",
+            (operation_id, operation_id),
+        ).fetchone()
+        return Operation(*row) if row else None
+
+    def open_invoices(self, student_id: str | None = None) -> list[Operation]:
+        sql = (
+            f"SELECT {_OP_COLS} FROM operations WHERE tool = 'create_invoice' AND closed_at IS NULL"
+        )
+        args: tuple[str, ...] = ()
+        if student_id:
+            sql += " AND student_id = ?"
+            args = (student_id,)
+        return [Operation(*r) for r in self._db.execute(sql + " ORDER BY created_at", args)]
+
+    def update_operation(self, quote_id: str, **fields: str | None) -> None:
+        allowed = {"status", "payment_id", "receipt_status", "closed_at", "alerted", "url"}
+        if not fields or set(fields) - allowed:
+            raise ValueError(f"bad operation fields: {sorted(fields)}")
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        self._db.execute(
+            f"UPDATE operations SET {cols} WHERE quote_id = ?", (*fields.values(), quote_id)
+        )
+
+    def close_operation(self, quote_id: str) -> None:
+        self.update_operation(quote_id, closed_at=_now())
+
+    # lessons paid through us (the seed itself stays read-only)
+    def mark_lessons_paid(self, quote_id: str, lesson_ids: tuple[str, ...]) -> None:
+        self._db.executemany(
+            "INSERT OR IGNORE INTO paid_lessons (lesson_id, quote_id, paid_at) VALUES (?, ?, ?)",
+            [(lid, quote_id, _now()) for lid in lesson_ids],
+        )
+
+    def paid_lesson_ids(self) -> set[str]:
+        return {r[0] for r in self._db.execute("SELECT lesson_id FROM paid_lessons")}
+
+    def invoiced_lesson_ids(self) -> set[str]:
+        """Lessons on an open invoice: they must not be charged again."""
+        out: set[str] = set()
+        for op in self.open_invoices():
+            quote = self.get_quote(op.quote_id)
+            if quote:
+                out.update(quote.lesson_ids)
+        return out
+
+    # outgoing messages (rate limits)
+    def log_message(
+        self, recipient_id: str, kind: str, text: str, *, at: datetime | None = None
+    ) -> None:
+        sent_at = (at or datetime.now(UTC)).astimezone(UTC).isoformat()
+        self._db.execute(
+            "INSERT INTO outbox (recipient_id, kind, text, sent_at) VALUES (?, ?, ?, ?)",
+            (recipient_id, kind, text, sent_at),
+        )
+
+    def messages_since(self, recipient_id: str, kind: str, since: datetime) -> int:
+        row = self._db.execute(
+            "SELECT COUNT(*) FROM outbox WHERE recipient_id = ? AND kind = ? AND sent_at >= ?",
+            (recipient_id, kind, since.astimezone(UTC).isoformat()),
+        ).fetchone()
+        return int(row[0])
+
+    # follow-ups
+    def add_followup(self, student_id: str, due_at: datetime, reason: str) -> int:
+        cur = self._db.execute(
+            "INSERT INTO followups (student_id, due_at, reason) VALUES (?, ?, ?)",
+            (student_id, due_at.astimezone(UTC).isoformat(), reason),
+        )
+        return int(cur.lastrowid or 0)
+
+    def due_followups(self, now: datetime) -> list[tuple[int, str, str, str]]:
+        return [
+            (int(r[0]), r[1], r[2], r[3])
+            for r in self._db.execute(
+                "SELECT id, student_id, due_at, reason FROM followups"
+                " WHERE done = 0 AND due_at <= ? ORDER BY due_at",
+                (now.astimezone(UTC).isoformat(),),
+            )
+        ]
 
     # approvals
     def add_approval(

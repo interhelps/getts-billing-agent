@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -11,8 +13,12 @@ from billing_agent.bot.handlers import RoleStore, build_router
 from billing_agent.config import Settings
 from billing_agent.tenants import Tenant
 
+if TYPE_CHECKING:
+    from billing_agent.runtime import Runtime
+
 COMMANDS = [
     BotCommand(command="start", description="Начать"),
+    BotCommand(command="scan", description="Рассчитать неделю"),
     BotCommand(command="role", description="Сменить роль (демо)"),
     BotCommand(command="help", description="Помощь"),
 ]
@@ -29,7 +35,10 @@ def build_bot(settings: Settings) -> Bot:
 
 
 def build_dispatcher(
-    settings: Settings, tenant: Tenant, roles: RoleStore | None = None
+    settings: Settings,
+    tenant: Tenant,
+    roles: RoleStore | None = None,
+    runtime: Runtime | None = None,
 ) -> Dispatcher:
     dp = Dispatcher()
     dp.include_router(
@@ -38,6 +47,7 @@ def build_dispatcher(
             roles=roles or RoleStore(),
             teacher_chat_id=settings.teacher_chat_id,
             owner_chat_id=settings.owner_chat_id,
+            runtime=runtime,
         )
     )
     return dp

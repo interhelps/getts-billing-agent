@@ -353,7 +353,12 @@ class Guard:
             log.warning("guard amount mismatch quote=%s op=%s", quote.id, op.get("id"))
         try:
             self.store.record_operation(
-                quote.id, quote.tool, str(op["id"]), op.get("status"), op.get("url")
+                quote.id,
+                quote.tool,
+                str(op["id"]),
+                op.get("status"),
+                op.get("url"),
+                student_id=quote.student_id,
             )
         except DuplicateOperationError:
             existing = self.store.operation_for(quote.id)

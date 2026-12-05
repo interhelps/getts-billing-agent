@@ -1,0 +1,131 @@
+"""Payment tracker: follows our open invoices to a registered receipt. Code, not the model.
+
+Checked on the test shop (5 December): an invoice links to its payment only through
+``get_invoice`` → ``payment_details.id`` (payments carry no description), and the receipt is
+registered about 90 s after payment. So every poll:
+
+    get_invoice → succeeded → get_receipts(payment_id) → succeeded → lessons paid,
+    teacher notified, parent thanked; receipt canceled → teacher alerted once;
+    invoice canceled/expired → closed, teacher told.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from billing_agent.agent.tools import mark_quote_paid
+from billing_agent.getts.adapter import SchoolData
+from billing_agent.notify import Notifier
+from billing_agent.policy.guard import Mcp
+from billing_agent.store import Operation, Store
+
+log = logging.getLogger(__name__)
+
+CLOSED_INVOICE_STATUSES = frozenset({"canceled", "expired"})
+
+
+@dataclass(frozen=True)
+class TrackerEvent:
+    kind: str  # paid | receipt_pending | receipt_failed | invoice_closed
+    quote_id: str
+    student_id: str | None
+    detail: str = ""
+
+
+def _receipt_status(data: Any) -> str | None:
+    if not isinstance(data, dict):
+        return None
+    receipts = [
+        r for r in data.get("items", []) if isinstance(r, dict) and r.get("type") == "payment"
+    ]
+    if not receipts:
+        return None
+    statuses = {r.get("status") for r in receipts}
+    for status in ("succeeded", "canceled", "pending"):
+        if status in statuses:
+            return status
+    return None
+
+
+async def poll_invoices(
+    *, store: Store, school: SchoolData, mcp: Mcp, notifier: Notifier
+) -> list[TrackerEvent]:
+    events: list[TrackerEvent] = []
+    for op in store.open_invoices():
+        try:
+            event = await _check(op, store=store, school=school, mcp=mcp, notifier=notifier)
+        except Exception:  # one bad invoice must not stop the others
+            log.exception("tracker failed on quote %s", op.quote_id)
+            continue
+        if event:
+            events.append(event)
+    return events
+
+
+async def _check(
+    op: Operation, *, store: Store, school: SchoolData, mcp: Mcp, notifier: Notifier
+) -> TrackerEvent | None:
+    quote = store.get_quote(op.quote_id)
+    if quote is None:
+        return None
+    res = await mcp.call_tool("get_invoice", {"id": op.operation_id})
+    if res.is_error or not isinstance(res.data, dict):
+        return None
+    status = res.data.get("status")
+    if status != op.status:
+        store.update_operation(op.quote_id, status=status)
+    who = school.display_name(quote.student_id)
+
+    if status in CLOSED_INVOICE_STATUSES:
+        store.close_operation(op.quote_id)
+        await notifier.send(
+            "teacher",
+            f"Счёт {quote.tag} для {who} на {quote.total:.2f} ₽ не оплачен: {status}. "
+            "Агент предложит новый счёт при следующем расчёте.",
+        )
+        return TrackerEvent("invoice_closed", quote.id, quote.student_id, str(status))
+    if status != "succeeded":
+        return None
+
+    payment_id = (res.data.get("payment_details") or {}).get("id") or op.payment_id
+    if not payment_id:
+        return None
+    if payment_id != op.payment_id:
+        store.update_operation(op.quote_id, payment_id=payment_id)
+    receipts = await mcp.call_tool("get_receipts", {"payment_id": payment_id})
+    receipt = _receipt_status(receipts.data) if not receipts.is_error else None
+    if receipt != op.receipt_status:
+        store.update_operation(op.quote_id, receipt_status=receipt)
+
+    if receipt == "succeeded":
+        mark_quote_paid(store, quote)
+        await notifier.send(
+            "teacher",
+            f"Оплачено: {who}, {quote.total:.2f} ₽ ({quote.tag}). Чек зарегистрирован, "
+            "занятия отмечены оплаченными.",
+        )
+        student = school.student(quote.student_id)
+        if student:
+            first = school.display_name(student.parent_id).split()[0]
+            await notifier.send(
+                student.parent_id,
+                f"{first}, спасибо, оплата {quote.total:.2f} ₽ получена. Чек придёт на почту.",
+                header=f"Сообщение родителю: {school.display_name(student.parent_id)}",
+            )
+            store.log_message(student.parent_id, "thanks", "payment received", at=school.now())
+        return TrackerEvent("paid", quote.id, quote.student_id)
+    if receipt == "canceled" and op.alerted != "receipt_canceled":
+        store.update_operation(op.quote_id, alerted="receipt_canceled")
+        await notifier.send(
+            "teacher",
+            f"Оплата {quote.tag} от {who} прошла, но чек не зарегистрирован. "
+            "Нужна ручная проверка.",
+        )
+        return TrackerEvent("receipt_failed", quote.id, quote.student_id)
+    return (
+        TrackerEvent("receipt_pending", quote.id, quote.student_id)
+        if receipt == "pending"
+        else None
+    )

@@ -14,18 +14,28 @@ from fastapi import FastAPI, Header, HTTPException, Request
 
 from billing_agent.bot.app import COMMANDS, WEBHOOK_PATH, build_bot, build_dispatcher, webhook_url
 from billing_agent.config import Settings, get_settings
+from billing_agent.notify import TelegramNotifier
+from billing_agent.runtime import Runtime, running_tracker
 from billing_agent.tenants import load_tenant
 
 log = logging.getLogger(__name__)
 
 
 def create_app(
-    settings: Settings | None = None, bot: Bot | None = None, dp: Dispatcher | None = None
+    settings: Settings | None = None,
+    bot: Bot | None = None,
+    dp: Dispatcher | None = None,
+    runtime: Runtime | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     tenant = load_tenant(settings=settings)
     bot = bot or build_bot(settings)
-    dp = dp or build_dispatcher(settings, tenant)
+    if runtime is None and dp is None:
+        notifier = TelegramNotifier(
+            bot, teacher_chat_id=settings.teacher_chat_id, owner_chat_id=settings.owner_chat_id
+        )
+        runtime = Runtime(settings, tenant, notifier=notifier)
+    dp = dp or build_dispatcher(settings, tenant, runtime=runtime)
     secret = settings.telegram_webhook_secret
 
     @asynccontextmanager
@@ -41,7 +51,11 @@ def create_app(
             log.info("telegram webhook set")
         else:
             log.warning("PUBLIC_BASE_URL or TELEGRAM_WEBHOOK_SECRET is empty: webhook not set")
-        yield
+        if runtime is not None:
+            async with running_tracker(runtime, settings.tracker_interval_seconds):
+                yield
+        else:
+            yield
         await bot.session.close()
 
     app = FastAPI(title="GETTS Billing Agent", lifespan=lifespan)
