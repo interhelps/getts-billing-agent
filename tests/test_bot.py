@@ -12,7 +12,7 @@ from billing_agent.bot import texts
 from billing_agent.bot.app import WEBHOOK_PATH, build_dispatcher
 from billing_agent.bot.handlers import CB_JURY, RoleStore, default_role
 from billing_agent.config import Settings
-from billing_agent.main import create_app
+from billing_agent.main import create_app, telegram_secret_token
 from billing_agent.tenants import load_tenant
 
 TOKEN = "123456:TEST-token-not-real"
@@ -160,7 +160,7 @@ def test_healthz(client: tuple[TestClient, AsyncMock]) -> None:
     assert c.get("/healthz").json() == {"ok": True, "tenant": "getts"}
 
 
-@pytest.mark.parametrize("header", [None, "wrong", SECRET[:-1]])
+@pytest.mark.parametrize("header", [None, "wrong", SECRET[:-1], SECRET])
 def test_webhook_rejects_bad_secret(
     client: tuple[TestClient, AsyncMock], header: str | None
 ) -> None:
@@ -176,7 +176,7 @@ def test_webhook_accepts_good_secret(client: tuple[TestClient, AsyncMock]) -> No
     r = c.post(
         WEBHOOK_PATH,
         json=message_update("/start"),
-        headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
+        headers={"X-Telegram-Bot-Api-Secret-Token": telegram_secret_token(SECRET)},
     )
     assert r.status_code == 200
     feed_update.assert_awaited_once()
@@ -192,3 +192,12 @@ async def test_scan_without_agent_says_so(bot: tuple[Bot, Recorder]) -> None:
     b, rec = bot
     await feed(b, RoleStore(), message_update("/scan", chat_id=1001))
     assert rec.sent_texts() == [texts.NO_AGENT]
+
+
+def test_render_external_url_is_the_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://getts.onrender.com")
+    s = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert s.public_base_url == "https://getts.onrender.com"
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://stand.example")
+    assert Settings(_env_file=None).public_base_url == "https://stand.example"  # type: ignore[call-arg]
+    assert telegram_secret_token("a+b/c=").isalnum()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 from collections.abc import AsyncIterator
@@ -21,6 +22,12 @@ from billing_agent.sandbox import SandboxManager, running_sandboxes, telegram_sa
 from billing_agent.tenants import load_tenant
 
 log = logging.getLogger(__name__)
+
+
+def telegram_secret_token(secret: str) -> str:
+    """Telegram allows only ``A-Z a-z 0-9 _ -`` in a webhook secret; hosting platforms may
+    generate base64. The hex SHA-256 of the configured secret is always valid."""
+    return hashlib.sha256(secret.encode()).hexdigest()
 
 
 def create_app(
@@ -50,7 +57,7 @@ def create_app(
         if url and secret is not None:
             await bot.set_webhook(
                 url,
-                secret_token=secret.get_secret_value(),
+                secret_token=telegram_secret_token(secret.get_secret_value()),
                 allowed_updates=["message", "callback_query"],
             )
             await bot.set_my_commands(COMMANDS)
@@ -88,7 +95,7 @@ def create_app(
         request: Request,
         x_telegram_bot_api_secret_token: str | None = Header(default=None),
     ) -> dict[str, bool]:
-        expected = secret.get_secret_value() if secret is not None else None
+        expected = telegram_secret_token(secret.get_secret_value()) if secret is not None else None
         if (
             not expected
             or not x_telegram_bot_api_secret_token

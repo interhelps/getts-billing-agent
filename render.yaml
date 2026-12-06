@@ -1,0 +1,37 @@
+# Render Blueprint: the public stand (Telegram webhook, jury sandboxes, MCP journal).
+# Starter plan: always on (the payment tracker runs every 15 s) and allows a disk.
+# Secrets marked sync: false are asked once in the Render Dashboard; they never go in Git.
+services:
+  - type: web
+    name: getts-billing-agent
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    numInstances: 1
+    disk:
+      name: data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: LLM_PROVIDER
+        value: nebius
+      - key: LOG_LEVEL
+        value: INFO
+      - key: TELEGRAM_WEBHOOK_SECRET
+        generateValue: true
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: YOOKASSA_MCP_TOKEN
+        sync: false
+      - key: YOOKASSA_SHOP_ID
+        sync: false
+      - key: NEBIUS_API_KEY
+        sync: false
+      - key: TEACHER_CHAT_ID
+        sync: false
+      - key: OWNER_CHAT_ID
+        sync: false

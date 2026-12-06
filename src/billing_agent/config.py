@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +18,7 @@ class Settings(BaseSettings):
         env_file=REPO_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     tenant: str = Field(default="getts", pattern=r"^[a-z0-9][a-z0-9_-]*$")
@@ -51,7 +52,10 @@ class Settings(BaseSettings):
     teacher_chat_id: str | None = None
     owner_chat_id: str | None = None
 
-    public_base_url: str | None = None
+    # Render sets RENDER_EXTERNAL_URL; PUBLIC_BASE_URL wins when both are set.
+    public_base_url: str | None = Field(
+        default=None, validation_alias=AliasChoices("PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL")
+    )
     # MCP journal of the main school at /journal/<token>; empty = no page. 16+ characters.
     dashboard_token: SecretStr | None = None
     database_path: Path = REPO_ROOT / "data" / "billing.sqlite3"
