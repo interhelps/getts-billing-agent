@@ -6,10 +6,11 @@
 
 > Демо: Telegram-бот `@getts_billing_demo_bot`, тестовый магазин ЮKassa из бота хакатона.
 > Стенд: <https://getts-billing-agent.onrender.com> (Render). Журнал MCP своей песочницы открывается по ссылке из бота.
+> Видео-презентация (2:25): <https://disk.yandex.ru/i/PSjsS195YoepGQ>. Питч в PDF: [`docs/GETTS-Billing-Agent-pitch.pdf`](docs/GETTS-Billing-Agent-pitch.pdf), копия на [Яндекс Диске](https://disk.yandex.ru/i/IwhFK0GV1MDvPw).
 
 ![Сценарий песочницы: счёт, оплата с чеком, возврат с подтверждением, ответ владельцу](docs/media/demo.gif)
 
-*Сценарий песочницы жюри. Тексты бота взяты из прогона кода на фейке ЮKassa. Живой прогон с тестовым магазином — в видео.*
+*Сценарий песочницы жюри. Тексты бота взяты из прогона кода на фейке ЮKassa. Живой прогон с тестовым магазином — в [видео](https://disk.yandex.ru/i/PSjsS195YoepGQ).*
 
 ## Проверить за 3 минуты
 
