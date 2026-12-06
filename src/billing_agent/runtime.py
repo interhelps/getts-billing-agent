@@ -11,7 +11,7 @@ import contextlib
 import logging
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from mcp.types import Tool
@@ -21,6 +21,7 @@ from billing_agent.agent.loop import Event, RunResult, render_system_prompt, run
 from billing_agent.agent.providers import build_llm
 from billing_agent.agent.tools import (
     Toolbox,
+    awaiting_payment,
     in_quiet_hours,
     mcp_tool_definitions,
     quiet_hours_end,
@@ -189,6 +190,64 @@ class Runtime:
             results.append(result)
         return results
 
+    def reminders_due(self, *, force: bool = False) -> list[dict[str, Any]]:
+        """Students whose unpaid invoice may need a reminder. Code checks the limits; the agent
+        reads the conversation and decides. ``force`` (demo): skip the waiting times, keep
+        the limit per invoice and quiet hours."""
+        now = self.school.now()
+        rules = self.tenant.reminders
+        if in_quiet_hours(self.tenant, now):
+            return []
+        gap = timedelta(hours=rules.min_hours_between)
+        out = []
+        for student in self.school.students():
+            unpaid = awaiting_payment(self.store, student.id)
+            if not unpaid or self.store.has_open_followup(student.id):
+                continue  # nothing to pay, or the agent already planned this (e.g. a promise)
+            first = min(q.created_at for _, q in unpaid)
+            sent = self.store.messages_since(student.parent_id, "reminder", first)
+            if sent >= rules.max_per_invoice:
+                continue
+            checked = self.store.reminder_checked_at(student.id)
+            if not force and (
+                now - first < gap
+                or self.store.messages_since(student.parent_id, "reminder", now - gap)
+                or (checked is not None and now - checked < gap)
+            ):
+                continue
+            out.append(
+                {
+                    "student_id": student.id,
+                    "parent_id": student.parent_id,
+                    "invoices": [
+                        {
+                            "operation_id": op.operation_id,
+                            "total": f"{q.total:.2f}",
+                            "created": q.created_at.astimezone(now.tzinfo).strftime(
+                                "%Y-%m-%d %H:%M"
+                            ),
+                        }
+                        for op, q in unpaid
+                    ],
+                    "reminders_sent": sent,
+                    "reminders_left": rules.max_per_invoice - sent,
+                }
+            )
+        return out
+
+    async def run_reminders(self, max_students: int = 3, *, force: bool = False) -> list[RunResult]:
+        """One ``reminder_due`` run per student. The check is recorded before the run, so a
+        student is looked at again only after ``min_hours_between``."""
+        if self.llm is None:
+            return []
+        results = []
+        for payload in self.reminders_due(force=force)[:max_students]:
+            self.store.mark_reminder_check(payload["student_id"], self.school.now())
+            result = await self.run_event(Event("reminder_due", payload))
+            log.info("reminder run student=%s stop=%s", payload["student_id"], result.stop)
+            results.append(result)
+        return results
+
     async def handle_parent_message(self, parent_id: str, text: str) -> RunResult:
         """A parent wrote to the school. Names and contacts are scrubbed before the model."""
         students = [s.id for s in self.school.students() if s.parent_id == parent_id]
@@ -217,6 +276,7 @@ class Runtime:
         while True:
             try:
                 await self.run_followups()
+                await self.run_reminders()
             except Exception:
                 log.exception("follow-up run failed")
             await asyncio.sleep(interval)

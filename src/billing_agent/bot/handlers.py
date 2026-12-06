@@ -42,6 +42,7 @@ CB_REFUND = "jury:refund"
 CB_RESET = "jury:reset"
 CB_CARDS = "jury:cards"
 CB_OWNER = "jury:owner"
+CB_REMIND = "jury:remind"
 
 
 def jury_keyboard() -> InlineKeyboardMarkup:
@@ -52,6 +53,7 @@ def jury_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             row(texts.BTN_SCAN, CB_SCAN),
             row(texts.BTN_CHECK, CB_CHECK),
+            row(texts.BTN_REMIND, CB_REMIND),
             row(texts.BTN_REFUND, CB_REFUND),
             row(texts.BTN_OWNER, CB_OWNER),
             row(texts.BTN_CARDS, CB_CARDS),
@@ -174,6 +176,7 @@ def build_router(
     async def run_followups(message: Message, rt: Runtime) -> None:
         try:
             results = await rt.run_followups_now()
+            results += await rt.run_reminders(max_students=10, force=True)
             if not results:
                 await message.answer(texts.FOLLOWUPS_NONE)
                 return
@@ -258,6 +261,24 @@ def build_router(
         await callback.answer()
         if isinstance(callback.message, Message):
             await callback.message.answer(TEST_CARDS)
+
+    @router.callback_query(F.data == CB_REMIND)
+    async def on_remind(callback: CallbackQuery) -> None:
+        await callback.answer()
+        msg = callback.message if isinstance(callback.message, Message) else None
+        if msg is None:
+            return
+        sandbox = sandbox_of(msg.chat.id)
+        if sandbox is None:
+            await msg.answer(texts.JURY_NO_SANDBOX)
+            return
+        if sandbox.runtime.llm is None:
+            await msg.answer(texts.NO_AGENT)
+            return
+        if not await count_run(msg):
+            return
+        await msg.answer(texts.FOLLOWUPS_STARTED)
+        in_background(run_followups(msg, sandbox.runtime))
 
     @router.callback_query(F.data == CB_CHECK)
     async def on_check(callback: CallbackQuery) -> None:

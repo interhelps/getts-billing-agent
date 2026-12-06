@@ -239,11 +239,16 @@ async def test_domain_tool_guardrails(
     )
     assert err and "not the parent" in out
     reminder = {
-        "recipient_id": "par_001",
-        "student_id": "stu_001",
+        "recipient_id": "par_002",
+        "student_id": "stu_002",
         "kind": "reminder",
         "text": "Напоминаем",
     }
+    out, err = await tb.execute("send_message", reminder)
+    assert err and "nothing to remind" in out  # no unpaid invoice yet
+    out, _ = await tb.execute("quote_charge", {"student_id": "stu_002", "kind": "package_prepaid"})
+    out, err = await tb.execute("create_invoice", {"quote_id": json.loads(out)["quote_id"]})
+    assert not err, out
     assert (await tb.execute("send_message", reminder))[1] is False
     out, err = await tb.execute("send_message", reminder)
     assert err and "24 hours" in out

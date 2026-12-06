@@ -58,6 +58,10 @@ CREATE TABLE IF NOT EXISTS followups (
     reason TEXT NOT NULL,
     done INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS reminder_checks (
+    student_id TEXT PRIMARY KEY,
+    checked_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS payment_methods (
     student_id TEXT PRIMARY KEY,
     payment_method_id TEXT NOT NULL,
@@ -280,6 +284,26 @@ class Store:
             (recipient_id, kind, since.astimezone(UTC).isoformat()),
         ).fetchone()
         return int(row[0])
+
+    # reminder sweep: when the agent last looked at a student's unpaid invoice
+    def reminder_checked_at(self, student_id: str) -> datetime | None:
+        row = self._db.execute(
+            "SELECT checked_at FROM reminder_checks WHERE student_id = ?", (student_id,)
+        ).fetchone()
+        return datetime.fromisoformat(row[0]) if row else None
+
+    def mark_reminder_check(self, student_id: str, at: datetime) -> None:
+        self._db.execute(
+            "INSERT INTO reminder_checks (student_id, checked_at) VALUES (?, ?)"
+            " ON CONFLICT(student_id) DO UPDATE SET checked_at = excluded.checked_at",
+            (student_id, at.astimezone(UTC).isoformat()),
+        )
+
+    def has_open_followup(self, student_id: str) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM followups WHERE student_id = ? AND done = 0 LIMIT 1", (student_id,)
+        ).fetchone()
+        return row is not None
 
     # follow-ups
     def add_followup(self, student_id: str, due_at: datetime, reason: str) -> int:

@@ -31,6 +31,7 @@ EVENT_TYPES = (
     "approval_resolved",
     "payment_status_changed",
     "followup_due",
+    "reminder_due",
 )
 
 

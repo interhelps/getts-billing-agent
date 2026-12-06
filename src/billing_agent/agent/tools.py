@@ -28,7 +28,7 @@ from billing_agent.getts.adapter import SchoolData
 from billing_agent.models import Quote
 from billing_agent.notify import Notifier
 from billing_agent.policy.guard import CODE_OWNED_FIELDS, WRITE_TOOLS, Guard, GuardResult
-from billing_agent.store import Store
+from billing_agent.store import Operation, Store
 from billing_agent.tenants import Tenant
 
 log = logging.getLogger(__name__)
@@ -628,6 +628,16 @@ class Toolbox:
                 )
                 if self.store.messages_since(recipient_id, "reminder", day_ago):
                     raise ToolError("this parent already got a reminder in the last 24 hours")
+                unpaid = awaiting_payment(self.store, student_id)
+                if not unpaid:
+                    raise ToolError("no unpaid invoice for this student: nothing to remind about")
+                first = min(q.created_at for _, q in unpaid)
+                limit = self.tenant.reminders.max_per_invoice
+                if self.store.messages_since(recipient_id, "reminder", first) >= limit:
+                    raise ToolError(
+                        f"reminder limit for this invoice is reached ({limit}); "
+                        "tell the teacher instead"
+                    )
             header = f"Сообщение родителю: {self.school.display_name(recipient_id)}"
         elif recipient_id in ("teacher", "owner"):
             header = None
@@ -663,6 +673,19 @@ class Toolbox:
             due = due.replace(tzinfo=self.school.now().tzinfo)
         fid = self.store.add_followup(student_id, due, reason)
         return {"followup_id": fid, "at": self._fmt(due)}
+
+
+FINAL_STATUSES = ("succeeded", "canceled", "expired")
+
+
+def awaiting_payment(store: Store, student_id: str) -> list[tuple[Operation, Quote]]:
+    """Our open invoices for this student that the parent has not paid yet."""
+    out = []
+    for op in store.open_invoices(student_id):
+        quote = store.get_quote(op.quote_id)
+        if quote is not None and op.status not in FINAL_STATUSES:
+            out.append((op, quote))
+    return out
 
 
 NAME_RE = re.compile(r"\{name:((?:stu|par|tch)_[0-9a-z_]+)\}")

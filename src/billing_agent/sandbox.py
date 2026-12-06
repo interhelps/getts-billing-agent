@@ -243,11 +243,14 @@ class SandboxManager:
 
     async def followups_once(self) -> None:
         for sandbox in self.active():
-            if not sandbox.runtime.store.due_followups(sandbox.runtime.school.now()):
-                continue
+            rt = sandbox.runtime
             try:
-                self.check_run(sandbox)
-                await sandbox.runtime.run_followups(max_students=3)
+                if rt.store.due_followups(rt.school.now()):
+                    self.check_run(sandbox)
+                    await rt.run_followups(max_students=3)
+                if rt.reminders_due():
+                    self.check_run(sandbox)
+                    await rt.run_reminders(max_students=1)
             except SandboxLimitError:
                 continue
             except Exception:
