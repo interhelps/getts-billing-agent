@@ -14,6 +14,7 @@ from billing_agent.bot.app import COMMANDS, build_bot, build_dispatcher
 from billing_agent.config import get_settings
 from billing_agent.notify import TelegramNotifier
 from billing_agent.runtime import Runtime, running_tracker
+from billing_agent.sandbox import running_sandboxes, telegram_sandboxes
 from billing_agent.tenants import load_tenant
 
 
@@ -31,10 +32,12 @@ async def main() -> None:
         "connected" if runtime.llm else "not configured: no API key",
         describe_llm(settings),
     )
-    dp = build_dispatcher(settings, tenant, runtime=runtime)
+    sandboxes = telegram_sandboxes(bot, settings, runtime.llm)
+    dp = build_dispatcher(settings, tenant, runtime=runtime, sandboxes=sandboxes)
     await bot.delete_webhook(drop_pending_updates=False)
     await bot.set_my_commands(COMMANDS)
-    async with running_tracker(runtime, settings.tracker_interval_seconds):
+    interval = settings.tracker_interval_seconds
+    async with running_tracker(runtime, interval), running_sandboxes(sandboxes, interval):
         await dp.start_polling(bot)
 
 

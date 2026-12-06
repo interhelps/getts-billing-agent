@@ -96,8 +96,10 @@ class Guard:
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         consent_for: Callable[[str], bool] = lambda _student_id: False,
+        write_limits: dict[str, int] | None = None,
     ) -> None:
         self.consent_for = consent_for
+        self.write_limits = write_limits or {}
         self.tenant = tenant
         self.store = store
         self.mcp = mcp
@@ -132,6 +134,11 @@ class Guard:
         if existing is not None:
             return self._duplicate(
                 tool, quote, existing.operation_id, existing.status, existing.url
+            )
+        limit = self.write_limits.get(tool)
+        if limit is not None and len(self.store.operations(tool)) >= limit:
+            return GuardResult(
+                "rejected", tool, quote_id=quote.id, reason=f"sandbox limit: {limit} {tool} calls"
             )
         problem = self._check_autopay(quote, extra)
         if problem:

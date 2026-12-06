@@ -131,7 +131,7 @@ async def test_jury_button_answers_callback(bot: tuple[Bot, Recorder]) -> None:
     b, rec = bot
     await feed(b, RoleStore(), callback_update(CB_JURY))
     assert any(isinstance(c, AnswerCallbackQuery) for c in rec.calls)
-    assert rec.sent_texts() == [texts.JURY_SOON]
+    assert rec.sent_texts() == [texts.NO_AGENT]  # no sandbox manager on this bot
 
 
 def test_default_role() -> None:

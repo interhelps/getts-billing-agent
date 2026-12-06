@@ -60,7 +60,11 @@ class Runtime:
         llm: LLM | None = None,
         mcp_factory: McpFactory | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        tag_prefix: str | None = None,
+        write_limits: dict[str, int] | None = None,
     ) -> None:
+        self.tag_prefix = tag_prefix
+        self.write_limits = write_limits or {}
         self.settings = settings
         self.tenant = tenant
         self.notifier = notifier
@@ -87,6 +91,7 @@ class Runtime:
             self.school.customer_for,
             clock=self.clock,
             consent_for=self._autopay_consent,
+            write_limits=self.write_limits,
         )
 
     def _autopay_consent(self, student_id: str) -> bool:
@@ -109,6 +114,7 @@ class Runtime:
                 guard=self.guard(mcp),
                 notifier=self.notifier,
                 mcp_tools=await self._tools(mcp),
+                tag_prefix=self.tag_prefix,
             )
             return await run_agent(
                 event,

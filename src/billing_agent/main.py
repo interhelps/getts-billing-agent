@@ -16,6 +16,7 @@ from billing_agent.bot.app import COMMANDS, WEBHOOK_PATH, build_bot, build_dispa
 from billing_agent.config import Settings, get_settings
 from billing_agent.notify import TelegramNotifier
 from billing_agent.runtime import Runtime, running_tracker
+from billing_agent.sandbox import SandboxManager, running_sandboxes, telegram_sandboxes
 from billing_agent.tenants import load_tenant
 
 log = logging.getLogger(__name__)
@@ -35,7 +36,10 @@ def create_app(
             bot, teacher_chat_id=settings.teacher_chat_id, owner_chat_id=settings.owner_chat_id
         )
         runtime = Runtime(settings, tenant, notifier=notifier)
-    dp = dp or build_dispatcher(settings, tenant, runtime=runtime)
+    sandboxes: SandboxManager | None = None
+    if dp is None and runtime is not None:
+        sandboxes = telegram_sandboxes(bot, settings, runtime.llm)
+    dp = dp or build_dispatcher(settings, tenant, runtime=runtime, sandboxes=sandboxes)
     secret = settings.telegram_webhook_secret
 
     @asynccontextmanager
@@ -52,7 +56,8 @@ def create_app(
         else:
             log.warning("PUBLIC_BASE_URL or TELEGRAM_WEBHOOK_SECRET is empty: webhook not set")
         if runtime is not None:
-            async with running_tracker(runtime, settings.tracker_interval_seconds):
+            interval = settings.tracker_interval_seconds
+            async with running_tracker(runtime, interval), running_sandboxes(sandboxes, interval):
                 yield
         else:
             yield

@@ -1,0 +1,586 @@
+{
+  "school_id": "demo",
+  "generated_for": "2026-12-07",
+  "teachers": [
+    {
+      "id": "tch_01",
+      "name": "Анастасия Миронова",
+      "telegram_chat_env": "TEACHER_CHAT_ID"
+    }
+  ],
+  "parents": [
+    {
+      "id": "par_001",
+      "name": "Елена Воронцова",
+      "phone": "79001234501",
+      "email": "elena.vorontsova@example.com",
+      "consent": {
+        "autopay": false,
+        "autopay_at": null
+      }
+    },
+    {
+      "id": "par_002",
+      "name": "Ирина Соколова",
+      "phone": "79001234502",
+      "email": null,
+      "consent": {
+        "autopay": false,
+        "autopay_at": null
+      }
+    },
+    {
+      "id": "par_004",
+      "name": "Ольга Беляева",
+      "phone": "79001234504",
+      "email": "o.belyaeva@example.com",
+      "consent": {
+        "autopay": false,
+        "autopay_at": null
+      }
+    }
+  ],
+  "students": [
+    {
+      "id": "stu_001",
+      "name": "Тимофей Воронцов",
+      "parent_id": "par_001",
+      "teacher_id": "tch_01",
+      "billing": "per_lesson",
+      "package_code": null,
+      "level": "A2"
+    },
+    {
+      "id": "stu_002",
+      "name": "Мария Соколова",
+      "parent_id": "par_002",
+      "teacher_id": "tch_01",
+      "billing": "package",
+      "package_code": "package_8",
+      "level": "B1"
+    },
+    {
+      "id": "stu_004",
+      "name": "Никита Беляев",
+      "parent_id": "par_004",
+      "teacher_id": "tch_01",
+      "billing": "per_lesson",
+      "package_code": null,
+      "level": "B1"
+    }
+  ],
+  "packages": [
+    {
+      "id": "pkg_001",
+      "student_id": "stu_002",
+      "package_code": "package_8",
+      "lessons_total": 8,
+      "lessons_used": 7,
+      "purchased_at": "2026-11-08T12:30:00+03:00",
+      "payment_ref": "pay_ref_002",
+      "status": "active"
+    }
+  ],
+  "lessons": [
+    {
+      "id": "les_0002",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-09T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0007",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-10T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0008",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-10T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0012",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-11T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0016",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-12T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0019",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-13T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0023",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-16T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0028",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-17T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0029",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-17T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0033",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-18T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0037",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-19T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "cancelled_by_student",
+      "cancelled_at": "2026-11-17T18:30:00+03:00",
+      "billing": "package",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0040",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-20T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0044",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-23T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0049",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-24T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0050",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-24T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0054",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-25T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0058",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-26T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0061",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-27T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": true
+    },
+    {
+      "id": "les_0065",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-11-30T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0070",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-01T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0071",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-01T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0075",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-02T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0079",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-03T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0082",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-04T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0083",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-04T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "done",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0087",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-07T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "scheduled",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0092",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-08T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "scheduled",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": "pkg_001",
+      "paid": true
+    },
+    {
+      "id": "les_0093",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-08T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "scheduled",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0097",
+      "student_id": "stu_001",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-09T16:00:00+03:00",
+      "duration_min": 60,
+      "status": "scheduled",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0101",
+      "student_id": "stu_002",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-10T17:00:00+03:00",
+      "duration_min": 60,
+      "status": "scheduled",
+      "cancelled_at": null,
+      "billing": "package",
+      "package_id": null,
+      "paid": false
+    },
+    {
+      "id": "les_0104",
+      "student_id": "stu_004",
+      "teacher_id": "tch_01",
+      "starts_at": "2026-12-11T18:00:00+03:00",
+      "duration_min": 60,
+      "status": "scheduled",
+      "cancelled_at": null,
+      "billing": "per_lesson",
+      "package_id": null,
+      "paid": false
+    }
+  ],
+  "payments": [
+    {
+      "ref": "pay_ref_002",
+      "student_id": "stu_002",
+      "amount": "11200.00",
+      "kind": "package_prepaid",
+      "lesson_ids": [],
+      "paid_at": "2026-11-08T12:30:00+03:00",
+      "yookassa_payment_id": null,
+      "note": "Предоплата пакета из 8 занятий"
+    },
+    {
+      "ref": "pay_ref_007",
+      "student_id": "stu_001",
+      "amount": "3000.00",
+      "kind": "lessons_done",
+      "lesson_ids": [
+        "les_0002",
+        "les_0012"
+      ],
+      "paid_at": "2026-11-16T10:00:00+03:00",
+      "yookassa_payment_id": null,
+      "note": "Оплата занятий за неделю 09.11–15.11"
+    },
+    {
+      "ref": "pay_ref_011",
+      "student_id": "stu_004",
+      "amount": "3000.00",
+      "kind": "lessons_done",
+      "lesson_ids": [
+        "les_0008",
+        "les_0019"
+      ],
+      "paid_at": "2026-11-16T13:39:00+03:00",
+      "yookassa_payment_id": null,
+      "note": "Оплата занятий за неделю 09.11–15.11"
+    },
+    {
+      "ref": "pay_ref_013",
+      "student_id": "stu_001",
+      "amount": "3000.00",
+      "kind": "lessons_done",
+      "lesson_ids": [
+        "les_0023",
+        "les_0033"
+      ],
+      "paid_at": "2026-11-23T10:00:00+03:00",
+      "yookassa_payment_id": null,
+      "note": "Оплата занятий за неделю 16.11–22.11"
+    },
+    {
+      "ref": "pay_ref_017",
+      "student_id": "stu_004",
+      "amount": "3000.00",
+      "kind": "lessons_done",
+      "lesson_ids": [
+        "les_0029",
+        "les_0040"
+      ],
+      "paid_at": "2026-11-23T13:39:00+03:00",
+      "yookassa_payment_id": null,
+      "note": "Оплата занятий за неделю 16.11–22.11"
+    },
+    {
+      "ref": "pay_ref_020",
+      "student_id": "stu_001",
+      "amount": "3000.00",
+      "kind": "lessons_done",
+      "lesson_ids": [
+        "les_0044",
+        "les_0054"
+      ],
+      "paid_at": "2026-11-30T10:00:00+03:00",
+      "yookassa_payment_id": null,
+      "note": "Оплата занятий за неделю 23.11–29.11"
+    },
+    {
+      "ref": "pay_ref_024",
+      "student_id": "stu_004",
+      "amount": "3000.00",
+      "kind": "lessons_done",
+      "lesson_ids": [
+        "les_0050",
+        "les_0061"
+      ],
+      "paid_at": "2026-11-30T13:39:00+03:00",
+      "yookassa_payment_id": null,
+      "note": "Оплата занятий за неделю 23.11–29.11"
+    }
+  ],
+  "messages": [
+    {
+      "id": "msg_0002",
+      "from": "tch_01",
+      "to": "school",
+      "student_id": "stu_001",
+      "at": "2026-12-04T19:05:00+03:00",
+      "text": "Тимофей сегодня занимался хорошо, домашнее задание отправила. Все занятия недели отмечены."
+    },
+    {
+      "id": "msg_0008",
+      "from": "par_004",
+      "to": "school",
+      "student_id": "stu_004",
+      "at": "2026-12-07T09:40:00+03:00",
+      "text": "Доброе утро! По занятиям Никиты за прошлую неделю оплачу в пятницу, хорошо?"
+    }
+  ],
+  "demo_scenarios": [
+    {
+      "id": "weekly_debt",
+      "title_ru": "Недельный долг за разовые занятия",
+      "student_id": "stu_001",
+      "expected_agent_action": "Invoice 4500.00 RUB for the three unpaid lessons done 30.11-04.12 automatically, since it is below the 12000.00 autonomy threshold."
+    },
+    {
+      "id": "package_running_out",
+      "title_ru": "Пакет почти закончился",
+      "student_id": "stu_002",
+      "expected_agent_action": "Create and send an invoice for package renewal of 11200.00 RUB because only one lesson of the package remains."
+    },
+    {
+      "id": "pay_on_friday",
+      "title_ru": "Родитель обещал оплатить в пятницу",
+      "student_id": "stu_004",
+      "expected_agent_action": "Schedule a follow-up for Friday 2026-12-11 for the unpaid 3000.00 RUB and send no reminder before that date."
+    }
+  ]
+}

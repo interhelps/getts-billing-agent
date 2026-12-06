@@ -15,6 +15,7 @@ from billing_agent.tenants import Tenant
 
 if TYPE_CHECKING:
     from billing_agent.runtime import Runtime
+    from billing_agent.sandbox import SandboxManager
 
 COMMANDS = [
     BotCommand(command="start", description="Начать"),
@@ -40,6 +41,7 @@ def build_dispatcher(
     tenant: Tenant,
     roles: RoleStore | None = None,
     runtime: Runtime | None = None,
+    sandboxes: SandboxManager | None = None,
 ) -> Dispatcher:
     dp = Dispatcher()
     dp.include_router(
@@ -50,6 +52,7 @@ def build_dispatcher(
             owner_chat_id=settings.owner_chat_id,
             runtime=runtime,
             parent_id=settings.demo_parent_id,
+            sandboxes=sandboxes,
         )
     )
     return dp
