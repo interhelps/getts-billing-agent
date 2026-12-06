@@ -172,8 +172,36 @@ class FakeMCP:
         return self.invoices[iid]
 
     def _create_payment(self, args: dict[str, Any]) -> dict[str, Any]:
+        if args.get("payment_method_id"):  # saved card: charged at once, receipt registers later
+            pid = self.add_payment(args["amount"]["value"])
+            self.payments[pid]["payment_method"] = {"id": args["payment_method_id"], "saved": True}
+            self.receipts.append(
+                {"id": "ra-" + _uuid(), "type": "payment", "payment_id": pid, "status": "pending"}
+            )
+            return self.payments[pid]
         pid = self.add_payment(args["amount"]["value"], status="pending")
+        self.payments[pid]["confirmation"] = {
+            "type": "redirect",
+            "confirmation_url": f"https://yoomoney.ru/checkout/payments/v2/contract?orderId={pid}",
+        }
+        self.payments[pid]["save_payment_method"] = args.get("save_payment_method")
         return self.payments[pid]
+
+    def pay_payment(self, payment_id: str, *, save_card: bool = True) -> str | None:
+        """The parent pays a first payment on the YooKassa page; the card may be saved."""
+        pay = self.payments[payment_id]
+        pay["status"] = "succeeded"
+        method = "pm-" + _uuid()[:8] if save_card and pay.get("save_payment_method") else None
+        pay["payment_method"] = {"id": method or "pm-unsaved", "saved": bool(method)}
+        self.receipts.append(
+            {
+                "id": "ra-" + _uuid(),
+                "type": "payment",
+                "payment_id": payment_id,
+                "status": "pending",
+            }
+        )
+        return method
 
     def _create_refund(self, args: dict[str, Any]) -> dict[str, Any] | str:
         if args["payment_id"] not in self.payments:

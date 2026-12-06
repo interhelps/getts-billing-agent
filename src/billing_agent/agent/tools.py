@@ -95,7 +95,9 @@ DOMAIN_TOOLS: list[dict[str, Any]] = [
             "Котировка счёта: код считает позиции и сумму по прайсу школы и выдаёт quote_id. "
             "kind=lessons_done — за проведённые занятия (lesson_ids обязательны); "
             "kind=package_prepaid — продление пакета (package_code из прайса). "
-            "also_student_ids — продление пакетов братьев/сестёр одним счётом (это нетиповой счёт)."
+            "also_student_ids — продление пакетов братьев/сестёр одним счётом "
+            "(это нетиповой счёт). "
+            "channel=payment — котировка для create_payment (автоплатёж), а не для create_invoice."
         ),
         "input_schema": _obj(
             {
@@ -104,6 +106,7 @@ DOMAIN_TOOLS: list[dict[str, Any]] = [
                 "lesson_ids": {"type": "array", "items": {"type": "string"}},
                 "package_code": {"type": "string"},
                 "also_student_ids": {"type": "array", "items": {"type": "string"}},
+                "channel": {"type": "string", "enum": ["invoice", "payment"]},
             },
             ["student_id", "kind"],
         ),
@@ -366,6 +369,13 @@ class Toolbox:
                 for m in messages
             ],
             "autopay_consent": self.school.autopay_consent(student.parent_id),
+            "saved_payment_method_id": self.store.payment_method_for(student_id),
+            "open_payments": [
+                {"payment_id": op.operation_id, "status": op.status, "url": op.url}
+                for op in self.store.operations(
+                    "create_payment", student_id=student_id, open_only=True
+                )
+            ],
         }
 
     async def _t_quote_charge(
@@ -375,9 +385,12 @@ class Toolbox:
         lesson_ids: list[str] | None = None,
         package_code: str | None = None,
         also_student_ids: list[str] | None = None,
+        channel: str = "invoice",
     ) -> dict[str, Any]:
         student = self._student(student_id)
         now = self.school.now()
+        if channel not in ("invoice", "payment"):
+            raise ToolError(f"unknown channel {channel!r}")
         lines: list[ChargeLine] = []
         if kind == "lessons_done":
             if not lesson_ids:
@@ -398,7 +411,9 @@ class Toolbox:
                 sib = self._student(sid)
                 if sib.parent_id != student.parent_id:
                     raise ToolError(f"{sid} has another parent; one invoice is for one family")
-                if self.store.open_invoices(sid):
+                if self.store.open_invoices(sid) or self.store.operations(
+                    "create_payment", student_id=sid, open_only=True
+                ):
                     raise ToolError(f"{sid} already has an open invoice; remind about it instead")
                 code = package_code if sid == student_id and package_code else sib.package_code
                 if not code:
@@ -411,6 +426,7 @@ class Toolbox:
                 self.tenant,
                 student_id=student_id,
                 lines=lines,
+                kind=channel,
                 tag_prefix=self.tag_prefix,
                 now=self.school.now,
             )

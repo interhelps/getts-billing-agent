@@ -190,3 +190,92 @@ async def _check_refund(
         )
         return TrackerEvent("refund_receipt_failed", quote.id, quote.student_id)
     return None
+
+
+def _saved_method(payment: dict[str, Any]) -> str | None:
+    """The saved card of a paid payment: ``payment_method_id`` or ``payment_method.id``
+    when ``payment_method.saved`` is true."""
+    method = payment.get("payment_method")
+    if isinstance(method, dict) and method.get("saved") and method.get("id"):
+        return str(method["id"])
+    found = payment.get("payment_method_id")
+    return str(found) if found else None
+
+
+async def poll_payments(
+    *, store: Store, school: SchoolData, mcp: Mcp, notifier: Notifier
+) -> list[TrackerEvent]:
+    """Our open payments (autopay): ``get_payment`` → card saved → receipt → lessons paid."""
+    events: list[TrackerEvent] = []
+    for op in store.operations("create_payment", open_only=True):
+        try:
+            event = await _check_payment(op, store=store, school=school, mcp=mcp, notifier=notifier)
+        except Exception:
+            log.exception("tracker failed on payment quote %s", op.quote_id)
+            continue
+        if event:
+            events.append(event)
+    return events
+
+
+async def _check_payment(
+    op: Operation, *, store: Store, school: SchoolData, mcp: Mcp, notifier: Notifier
+) -> TrackerEvent | None:
+    quote = store.get_quote(op.quote_id)
+    if quote is None:
+        return None
+    who = school.display_name(quote.student_id)
+    res = await mcp.call_tool("get_payment", {"id": op.operation_id})
+    if res.is_error or not isinstance(res.data, dict):
+        return None
+    status = res.data.get("status")
+    if status != op.status:
+        store.update_operation(op.quote_id, status=status)
+    if status == "canceled":
+        store.close_operation(op.quote_id)
+        reason = (res.data.get("cancellation_details") or {}).get("reason", "")
+        await notifier.send(
+            "teacher",
+            f"Платёж {quote.tag} для {who} на {quote.total:.2f} ₽ не прошёл"
+            + (f": {reason}" if reason else "")
+            + ". Агент предложит родителю обычный счёт.",
+        )
+        return TrackerEvent("payment_canceled", quote.id, quote.student_id, str(reason))
+    if status != "succeeded":
+        return None
+    if op.payment_id != op.operation_id:
+        store.update_operation(op.quote_id, payment_id=op.operation_id)
+    method = _saved_method(res.data)
+    if method and method != store.payment_method_for(quote.student_id):
+        store.save_payment_method(quote.student_id, method)
+        await notifier.send(
+            "teacher", f"Карта сохранена для автопродления: {who}. Дальше списания по согласию."
+        )
+    receipts = await mcp.call_tool("get_receipts", {"payment_id": op.operation_id})
+    receipt = _receipt_status(receipts.data) if not receipts.is_error else None
+    if receipt != op.receipt_status:
+        store.update_operation(op.quote_id, receipt_status=receipt)
+    if receipt == "succeeded":
+        mark_quote_paid(store, quote)
+        await notifier.send(
+            "teacher",
+            f"Оплачено: {who}, {quote.total:.2f} ₽ ({quote.tag}). Чек зарегистрирован.",
+        )
+        student = school.student(quote.student_id)
+        if student:
+            first = school.display_name(student.parent_id).split()[0]
+            await notifier.send(
+                student.parent_id,
+                f"{first}, оплата {quote.total:.2f} ₽ получена, пакет продлён. "
+                "Чек придёт на почту.",
+                header=f"Сообщение родителю: {school.display_name(student.parent_id)}",
+            )
+            store.log_message(student.parent_id, "thanks", "payment received", at=school.now())
+        return TrackerEvent("paid", quote.id, quote.student_id)
+    if receipt == "canceled" and op.alerted != "receipt_canceled":
+        store.update_operation(op.quote_id, alerted="receipt_canceled")
+        await notifier.send(
+            "teacher", f"Платёж {quote.tag} от {who} прошёл, но чек не зарегистрирован."
+        )
+        return TrackerEvent("receipt_failed", quote.id, quote.student_id)
+    return None

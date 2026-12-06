@@ -227,12 +227,22 @@ async def test_autopay_payment_needs_approval(
 ) -> None:
     q = quote_charge(tenant, student_id="stu_007", lines=[ChargeLine("package_8")], kind="payment")
     store.save_quote(q)
-    res = await guard.call("create_payment", {"quote_id": q.id, "payment_method_id": "pm-1"})
+    args = {"quote_id": q.id, "payment_method_id": "pm-1"}
+    res = await guard.call("create_payment", args)
+    assert res.status == "rejected" and "consent" in (res.reason or "")  # no consent
+    guard.consent_for = lambda student_id: student_id == "stu_007"
+    res = await guard.call("create_payment", args)
+    assert res.status == "rejected" and "saved" in (res.reason or "")  # not our card
+    store.save_payment_method("stu_007", "pm-1")
+    res = await guard.call("create_payment", {**args, "save_payment_method": "required"})
+    assert res.status == "rejected"  # save and charge at once
+    res = await guard.call("create_payment", args)
     assert res.status == "pending_approval" and res.reason == "autopay"
     assert res.approval_id
     await guard.resolve_approval(res.approval_id, approve=True, by="teacher")
     [sent] = mcp.writes("create_payment")
     assert sent["payment_method_id"] == "pm-1" and sent["amount"]["value"] == "11200.00"
+    assert mcp.writes("create_invoice") == []
 
 
 async def test_lost_payment_response_is_not_retried_and_lists_candidates(

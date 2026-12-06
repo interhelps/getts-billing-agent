@@ -58,6 +58,11 @@ CREATE TABLE IF NOT EXISTS followups (
     reason TEXT NOT NULL,
     done INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS payment_methods (
+    student_id TEXT PRIMARY KEY,
+    payment_method_id TEXT NOT NULL,
+    saved_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY,
     quote_id TEXT NOT NULL REFERENCES quotes(id),
@@ -191,12 +196,27 @@ class Store:
         return [Operation(*r) for r in self._db.execute(sql + " ORDER BY created_at", args)]
 
     def paid_invoices(self, student_id: str) -> list[Operation]:
-        """Our invoices for this student that were paid: the payments a refund can go back to."""
-        return [
-            op
-            for op in self.operations("create_invoice", student_id=student_id)
-            if op.status == "succeeded" and op.payment_id
+        """Our invoices and payments for this student that were paid: what a refund goes back to."""
+        ops = [
+            *self.operations("create_invoice", student_id=student_id),
+            *self.operations("create_payment", student_id=student_id),
         ]
+        return [op for op in ops if op.status == "succeeded" and op.payment_id]
+
+    # saved cards for autopay (YooKassa payment_method_id, never card data)
+    def save_payment_method(self, student_id: str, payment_method_id: str) -> None:
+        self._db.execute(
+            "INSERT INTO payment_methods (student_id, payment_method_id, saved_at)"
+            " VALUES (?, ?, ?) ON CONFLICT(student_id) DO UPDATE SET"
+            " payment_method_id = excluded.payment_method_id, saved_at = excluded.saved_at",
+            (student_id, payment_method_id, _now()),
+        )
+
+    def payment_method_for(self, student_id: str) -> str | None:
+        row = self._db.execute(
+            "SELECT payment_method_id FROM payment_methods WHERE student_id = ?", (student_id,)
+        ).fetchone()
+        return str(row["payment_method_id"]) if row else None
 
     def refunded_lesson_ids(self, student_id: str) -> set[str]:
         out: set[str] = set()

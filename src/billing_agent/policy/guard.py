@@ -95,7 +95,9 @@ class Guard:
         customer_for: Callable[[str], Customer],
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        consent_for: Callable[[str], bool] = lambda _student_id: False,
     ) -> None:
+        self.consent_for = consent_for
         self.tenant = tenant
         self.store = store
         self.mcp = mcp
@@ -131,6 +133,9 @@ class Guard:
             return self._duplicate(
                 tool, quote, existing.operation_id, existing.status, existing.url
             )
+        problem = self._check_autopay(quote, extra)
+        if problem:
+            return GuardResult("rejected", tool, quote_id=quote.id, reason=problem)
         level, reason = self.level(quote, extra)
         if level == 2:
             approval = self.store.add_approval(quote.id, tool, extra, reason)
@@ -201,6 +206,26 @@ class Guard:
         if res.is_error:
             return GuardResult("error", tool, reason=redact(res.text)[:300])
         return GuardResult("ok", tool, data=res.data)
+
+    def _check_autopay(self, quote: Quote, extra: dict[str, Any]) -> str | None:
+        """Saving a card and charging a saved card need the parent's consent, and the card must
+        be the one saved for this student. Normalises ``save_payment_method`` to ``optional``:
+        the parent decides on the payment page."""
+        if not extra:
+            return None
+        if not self.consent_for(quote.student_id):
+            return "no autopay consent from the parent of this student"
+        if extra.get("save_payment_method"):
+            if extra.get("payment_method_id"):
+                return "either save a new card or charge the saved one, not both"
+            if extra["save_payment_method"] == "none":
+                extra.pop("save_payment_method")
+            else:
+                extra["save_payment_method"] = "optional"
+        method = extra.get("payment_method_id")
+        if method and method != self.store.payment_method_for(quote.student_id):
+            return "payment_method_id is not the card saved for this student"
+        return None
 
     @staticmethod
     def _allowed_extra(tool: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -357,7 +382,7 @@ class Guard:
                 quote.tool,
                 str(op["id"]),
                 op.get("status"),
-                op.get("url"),
+                op.get("url") or (op.get("confirmation") or {}).get("confirmation_url"),
                 student_id=quote.student_id,
             )
         except DuplicateOperationError:

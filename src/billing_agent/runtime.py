@@ -25,7 +25,7 @@ from billing_agent.agent.tools import (
     mcp_tool_definitions,
     quiet_hours_end,
 )
-from billing_agent.billing.tracker import TrackerEvent, poll_invoices, poll_refunds
+from billing_agent.billing.tracker import TrackerEvent, poll_invoices, poll_payments, poll_refunds
 from billing_agent.config import REPO_ROOT, Settings
 from billing_agent.getts.adapter import SchoolData
 from billing_agent.getts.seed_adapter import SeedSchool
@@ -80,7 +80,18 @@ class Runtime:
         self.system_prompt = render_system_prompt(tenant)
 
     def guard(self, mcp: McpSession) -> Guard:
-        return Guard(self.tenant, self.store, mcp, self.school.customer_for, clock=self.clock)
+        return Guard(
+            self.tenant,
+            self.store,
+            mcp,
+            self.school.customer_for,
+            clock=self.clock,
+            consent_for=self._autopay_consent,
+        )
+
+    def _autopay_consent(self, student_id: str) -> bool:
+        student = self.school.student(student_id)
+        return bool(student and self.school.autopay_consent(student.parent_id))
 
     async def _tools(self, mcp: McpSession) -> list[dict[str, Any]]:
         if self._mcp_tools is None:
@@ -109,8 +120,10 @@ class Runtime:
             )
 
     async def poll_once(self) -> list[TrackerEvent]:
-        if not self.store.open_invoices() and not self.store.operations(
-            "create_refund", open_only=True
+        if not (
+            self.store.open_invoices()
+            or self.store.operations("create_refund", open_only=True)
+            or self.store.operations("create_payment", open_only=True)
         ):
             return []
         async with self._mcp_factory() as mcp:
@@ -120,7 +133,10 @@ class Runtime:
             refunds = await poll_refunds(
                 store=self.store, school=self.school, mcp=mcp, notifier=self.notifier
             )
-            return [*invoices, *refunds]
+            payments = await poll_payments(
+                store=self.store, school=self.school, mcp=mcp, notifier=self.notifier
+            )
+            return [*invoices, *refunds, *payments]
 
     async def tracker_loop(self, interval: float = 15.0) -> None:
         while True:
@@ -201,9 +217,29 @@ class Runtime:
             and isinstance(result.data, dict)
         ):
             await self._send_invoice_link(quote.student_id, result.data, f"{quote.total:.2f}")
+        if (
+            result.status == "ok"
+            and quote is not None
+            and quote.kind == "payment"
+            and isinstance(result.data, dict)
+        ):
+            await self._tell_payment(quote.student_id, result.data, f"{quote.total:.2f}")
         if result.status == "ok" and quote is not None and quote.kind == "refund":
             await self._tell_refund(quote.student_id, f"{quote.total:.2f}")
         return result
+
+    async def _tell_payment(self, student_id: str, op: dict[str, Any], total: str) -> None:
+        """Approved payment: a first payment needs the parent on the payment page (the card is
+        saved there); a charge of the saved card goes through on its own."""
+        url = (op.get("confirmation") or {}).get("confirmation_url") or op.get("url")
+        if url:
+            await self._send_invoice_link(student_id, {**op, "url": url}, total)
+            return
+        await self.notifier.send(
+            "teacher",
+            f"Автоплатёж {total} ₽ отправлен ({self.school.display_name(student_id)}): "
+            f"статус {op.get('status')}. Чек и оплату отслеживаю.",
+        )
 
     async def _tell_refund(self, student_id: str, total: str) -> None:
         """Refund approved and created: the parent hears the amount and the timing."""
