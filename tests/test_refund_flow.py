@@ -32,6 +32,7 @@ async def paid_package(rt: Runtime, mcp: FakeMCP) -> str:
     [op] = rt.store.open_invoices("stu_002")
     mcp.pay_invoice(op.operation_id, receipt="succeeded")
     assert [e.kind for e in await rt.poll_once()] == ["paid"]
+    assert "ФД № 3225890024" in rt.notifier.to("teacher")[-1].text  # type: ignore[attr-defined]
     return op.operation_id
 
 

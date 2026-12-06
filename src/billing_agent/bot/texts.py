@@ -49,10 +49,11 @@ def jury_intro(code: str, journal_url: str | None = None) -> str:
     )
     return (
         f"<b>Песочница {code} готова.</b>\n"
-        "Это ваша демо-школа: 3 ученика, даты сдвинуты на сегодня.\n"
+        "Это ваша демо-школа: 4 ученика, даты сдвинуты на сегодня.\n"
         "• у ученика stu_001 неделя занятий без оплаты;\n"
         "• у stu_002 пакет на исходе;\n"
-        "• родитель stu_004 обещал оплатить в пятницу.\n\n"
+        "• родитель stu_004 обещал оплатить в пятницу;\n"
+        "• родитель stu_009 пишет, что занятие в четверг не состоялось.\n\n"
         "Вы играете все роли: преподавателя, родителя и владельца. "
         "Карточки подтверждения и сообщения родителям приходят сюда.\n\n"
         "<b>Порядок:</b>\n"
@@ -112,10 +113,15 @@ NO_AGENT = "Агент ещё не подключён на этом стенде
 APPROVE_TEACHER_ONLY = "Подтверждать операции может только преподаватель."
 
 
-def scan_done(summary: str, tool_calls: int, stop: str) -> str:
+def scan_done(summary: str, tool_calls: int, stop: str, usage: dict[str, int] | None = None) -> str:
     tail = "" if stop == "end_turn" else f"\n\n(Прогон остановлен: {stop})"
+    tokens = ""
+    if usage:
+        inp = usage.get("input", 0) + usage.get("cache_read", 0) + usage.get("cache_write", 0)
+        tokens = f" Токенов модели: {inp} на входе, {usage.get('output', 0)} на выходе."
     return (
-        f"<b>Итог расчёта</b>\n{summary or 'Готово.'}\n\nШагов с инструментами: {tool_calls}.{tail}"
+        f"<b>Итог расчёта</b>\n{summary or 'Готово.'}\n\n"
+        f"Шагов с инструментами: {tool_calls}.{tokens}{tail}"
     )
 
 

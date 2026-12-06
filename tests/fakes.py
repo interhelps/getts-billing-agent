@@ -69,12 +69,16 @@ class FakeMCP:
             self.receipts.append(
                 {"id": "ra-" + _uuid(), "type": "payment", "payment_id": pid, "status": receipt}
             )
+            if receipt == "succeeded":
+                self.receipts[-1]["fiscal_document_number"] = "3225890024"
         return pid
 
     def set_receipt_status(self, payment_id: str, status: str) -> None:
         for r in self.receipts:
             if r.get("payment_id") == payment_id:
                 r["status"] = status
+                if status == "succeeded":
+                    r["fiscal_document_number"] = "3225890024"
 
     def writes(self, tool: str | None = None) -> list[dict[str, Any]]:
         return [a for t, a in self.calls if t.startswith("create_") and (tool is None or t == tool)]

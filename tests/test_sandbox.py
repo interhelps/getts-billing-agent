@@ -71,7 +71,12 @@ async def test_sandbox_has_its_own_school_tag_and_receipt_contact() -> None:
     )
     m, mcp, chats = manager(llm)
     sandbox = m.create(chat_id=10, user_id=1)
-    assert [s.id for s in sandbox.runtime.school.students()] == ["stu_001", "stu_002", "stu_004"]
+    assert [s.id for s in sandbox.runtime.school.students()] == [
+        "stu_001",
+        "stu_002",
+        "stu_004",
+        "stu_009",
+    ]
     assert sandbox.runtime.school.now() == DAY  # seed dates moved to today
 
     result = await m.run(sandbox, Event("billing_scan"))

@@ -151,7 +151,9 @@ def build_router(
         try:
             result = await rt.run_event(Event("billing_scan", {"trigger": "teacher_button"}))
             await message.answer(
-                texts.scan_done(html.escape(result.summary), len(result.tool_calls), result.stop)
+                texts.scan_done(
+                    html.escape(result.summary), len(result.tool_calls), result.stop, result.usage
+                )
             )
         except Exception:
             log.exception("billing_scan failed")

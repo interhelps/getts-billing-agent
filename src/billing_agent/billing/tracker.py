@@ -47,6 +47,23 @@ def _receipt_status(data: Any, kind: str = "payment") -> str | None:
     return None
 
 
+def _fiscal_number(data: Any, kind: str = "payment") -> str | None:
+    """Fiscal document number (ФД) of the registered receipt, when YooKassa returns it."""
+    if not isinstance(data, dict):
+        return None
+    for r in data.get("items", []):
+        if isinstance(r, dict) and r.get("type") == kind and r.get("status") == "succeeded":
+            number = r.get("fiscal_document_number")
+            if number:
+                return str(number)
+    return None
+
+
+def _receipt_done(data: Any) -> str:
+    number = _fiscal_number(data)
+    return f"Чек зарегистрирован (ФД № {number})" if number else "Чек зарегистрирован"
+
+
 async def poll_invoices(
     *, store: Store, school: SchoolData, mcp: Mcp, notifier: Notifier
 ) -> list[TrackerEvent]:
@@ -101,7 +118,7 @@ async def _check(
         mark_quote_paid(store, quote)
         await notifier.send(
             "teacher",
-            f"Оплачено: {who}, {quote.total:.2f} ₽ ({quote.tag}). Чек зарегистрирован, "
+            f"Оплачено: {who}, {quote.total:.2f} ₽ ({quote.tag}). {_receipt_done(receipts.data)}, "
             "занятия отмечены оплаченными.",
         )
         student = school.student(quote.student_id)
@@ -259,7 +276,7 @@ async def _check_payment(
         mark_quote_paid(store, quote)
         await notifier.send(
             "teacher",
-            f"Оплачено: {who}, {quote.total:.2f} ₽ ({quote.tag}). Чек зарегистрирован.",
+            f"Оплачено: {who}, {quote.total:.2f} ₽ ({quote.tag}). {_receipt_done(receipts.data)}.",
         )
         student = school.student(quote.student_id)
         if student:
