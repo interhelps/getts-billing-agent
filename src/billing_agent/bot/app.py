@@ -49,6 +49,7 @@ def build_dispatcher(
             teacher_chat_id=settings.teacher_chat_id,
             owner_chat_id=settings.owner_chat_id,
             runtime=runtime,
+            parent_id=settings.demo_parent_id,
         )
     )
     return dp

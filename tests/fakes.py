@@ -184,4 +184,13 @@ class FakeMCP:
             status="succeeded",
             description=args.get("description", ""),
         )
+        # Like the real server: the refund receipt starts pending and registers later.
+        self.receipts.append(
+            {"id": "rb-" + _uuid(), "type": "refund", "refund_id": rid, "status": "pending"}
+        )
         return self.refunds[rid]
+
+    def set_refund_receipt_status(self, refund_id: str, status: str) -> None:
+        for r in self.receipts:
+            if r.get("refund_id") == refund_id:
+                r["status"] = status

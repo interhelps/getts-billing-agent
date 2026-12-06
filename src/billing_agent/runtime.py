@@ -25,7 +25,7 @@ from billing_agent.agent.tools import (
     mcp_tool_definitions,
     quiet_hours_end,
 )
-from billing_agent.billing.tracker import TrackerEvent, poll_invoices
+from billing_agent.billing.tracker import TrackerEvent, poll_invoices, poll_refunds
 from billing_agent.config import REPO_ROOT, Settings
 from billing_agent.getts.adapter import SchoolData
 from billing_agent.getts.seed_adapter import SeedSchool
@@ -109,12 +109,18 @@ class Runtime:
             )
 
     async def poll_once(self) -> list[TrackerEvent]:
-        if not self.store.open_invoices():
+        if not self.store.open_invoices() and not self.store.operations(
+            "create_refund", open_only=True
+        ):
             return []
         async with self._mcp_factory() as mcp:
-            return await poll_invoices(
+            invoices = await poll_invoices(
                 store=self.store, school=self.school, mcp=mcp, notifier=self.notifier
             )
+            refunds = await poll_refunds(
+                store=self.store, school=self.school, mcp=mcp, notifier=self.notifier
+            )
+            return [*invoices, *refunds]
 
     async def tracker_loop(self, interval: float = 15.0) -> None:
         while True:
@@ -160,6 +166,16 @@ class Runtime:
             results.append(result)
         return results
 
+    async def handle_parent_message(self, parent_id: str, text: str) -> RunResult:
+        """A parent wrote to the school. Names and contacts are scrubbed before the model."""
+        students = [s.id for s in self.school.students() if s.parent_id == parent_id]
+        return await self.run_event(
+            Event(
+                "parent_message",
+                {"parent_id": parent_id, "student_ids": students, "text": self.school.scrub(text)},
+            )
+        )
+
     async def run_followups_now(self, max_students: int = 10) -> list[RunResult]:
         """Demo/testing: runs every open follow-up at once instead of at its scheduled time."""
         moved = self.store.advance_followups(self.school.now())
@@ -185,7 +201,33 @@ class Runtime:
             and isinstance(result.data, dict)
         ):
             await self._send_invoice_link(quote.student_id, result.data, f"{quote.total:.2f}")
+        if result.status == "ok" and quote is not None and quote.kind == "refund":
+            await self._tell_refund(quote.student_id, f"{quote.total:.2f}")
         return result
+
+    async def _tell_refund(self, student_id: str, total: str) -> None:
+        """Refund approved and created: the parent hears the amount and the timing."""
+        student = self.school.student(student_id)
+        if student is None:
+            return
+        now = self.school.now()
+        if in_quiet_hours(self.tenant, now):
+            self.store.add_followup(
+                student_id,
+                quiet_hours_end(self.tenant, now),
+                f"Возврат {total} ₽ оформлен ночью. Сообщи родителю сумму и что деньги придут "
+                "на карту в течение нескольких рабочих дней, чек — на почту.",
+            )
+            return
+        parent = self.school.display_name(student.parent_id)
+        await self.notifier.send(
+            student.parent_id,
+            f"{parent.split()[0]}, здравствуйте. Возврат {total} ₽ оформлен. Деньги придут "
+            "на карту, с которой была оплата, обычно за несколько рабочих дней. "
+            "Чек возврата придёт на почту.",
+            header=f"Сообщение родителю: {parent}",
+        )
+        self.store.log_message(student.parent_id, "info", "refund created", at=now)
 
     async def _send_invoice_link(self, student_id: str, op: dict[str, Any], total: str) -> None:
         student = self.school.student(student_id)

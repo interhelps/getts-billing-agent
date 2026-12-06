@@ -82,6 +82,7 @@ def build_router(
     teacher_chat_id: str | None = None,
     owner_chat_id: str | None = None,
     runtime: Runtime | None = None,
+    parent_id: str = "par_002",
 ) -> Router:
     router = Router(name="core")
     background: set[asyncio.Task[None]] = set()
@@ -209,9 +210,30 @@ def build_router(
         await msg.edit_reply_markup(reply_markup=None)
         await msg.answer(texts.approval_result(result.status, result.reason))
 
+    async def run_parent(message: Message, text: str) -> None:
+        assert runtime is not None
+        try:
+            result = await runtime.handle_parent_message(parent_id, text)
+            if result.stop != "end_turn":
+                await message.answer(f"(Агент остановился: {result.stop})")
+        except Exception:
+            log.exception("parent_message failed")
+            await message.answer("Сообщение не обработано, подробности в журнале.")
+
     # Last: anything not handled above gets a hint instead of silence.
     @router.message()
     async def on_other(message: Message) -> None:
+        if (
+            message.text
+            and role_of(message.chat.id) == texts.ROLE_PARENT
+            and runtime is not None
+            and runtime.llm is not None
+        ):
+            await message.answer(texts.PARENT_RECEIVED)
+            task = asyncio.create_task(run_parent(message, message.text))
+            background.add(task)
+            task.add_done_callback(background.discard)
+            return
         await message.answer(texts.FREE_TEXT)
 
     return router

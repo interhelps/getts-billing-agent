@@ -15,6 +15,12 @@ from typing import Any
 from mcp.types import Tool
 
 from billing_agent.billing.pricing import ChargeLine, PricingError, quote_charge
+from billing_agent.billing.refunds import (
+    LessonInfo,
+    RefundError,
+    quote_lesson_refund,
+    quote_package_refund,
+)
 from billing_agent.billing.scan import active_package, is_paid, student_status
 from billing_agent.getts.adapter import SchoolData
 from billing_agent.models import Quote
@@ -100,6 +106,26 @@ DOMAIN_TOOLS: list[dict[str, Any]] = [
                 "also_student_ids": {"type": "array", "items": {"type": "string"}},
             },
             ["student_id", "kind"],
+        ),
+    },
+    {
+        "name": "quote_refund",
+        "description": (
+            "Котировка возврата по правилам школы: код решает, положен ли возврат, и считает "
+            "сумму. operation_id — оплаченный счёт из paid_invoices (деньги вернутся на этот "
+            "платёж). kind=lessons — за отменённые занятия (lesson_ids обязательны; "
+            "возвращаются отменённые преподавателем или учеником за 24 ч и раньше); "
+            "kind=package — неиспользованные занятия пакета. Дальше create_refund с quote_id: "
+            "это всегда подтверждение преподавателя."
+        ),
+        "input_schema": _obj(
+            {
+                "student_id": {"type": "string"},
+                "operation_id": {"type": "string"},
+                "kind": {"type": "string", "enum": ["lessons", "package"]},
+                "lesson_ids": {"type": "array", "items": {"type": "string"}},
+            },
+            ["student_id", "operation_id", "kind"],
         ),
     },
     {
@@ -313,6 +339,24 @@ class Toolbox:
                 for p in self.school.payments(student_id)
             ],
             "open_invoices": open_invoices,
+            "paid_invoices": [
+                {
+                    "operation_id": op.operation_id,
+                    "total": f"{q.total:.2f}" if (q := self.store.get_quote(op.quote_id)) else None,
+                    "receipt_status": op.receipt_status,
+                }
+                for op in self.store.paid_invoices(student_id)
+            ],
+            "refunds": [
+                {
+                    "refund_id": op.operation_id,
+                    "status": op.status,
+                    "total": f"{q.total:.2f}" if (q := self.store.get_quote(op.quote_id)) else None,
+                    "lesson_ids": list(q.lesson_ids) if q else [],
+                    "receipt_status": op.receipt_status,
+                }
+                for op in self.store.operations("create_refund", student_id=student_id)
+            ],
             "messages": [
                 {
                     "from": "parent" if m.sender.startswith("par_") else m.sender,
@@ -377,6 +421,88 @@ class Toolbox:
         out = quote.for_agent()
         out["needs_approval"] = level == 2
         out["approval_reason"] = reason if level == 2 else None
+        return out
+
+    async def _t_quote_refund(
+        self,
+        student_id: str,
+        operation_id: str,
+        kind: str,
+        lesson_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        student = self._student(student_id)
+        op = next(
+            (o for o in self.store.paid_invoices(student_id) if o.operation_id == operation_id),
+            None,
+        )
+        if op is None or not op.payment_id:
+            raise ToolError(
+                "operation_id must be a paid invoice of this student from paid_invoices; "
+                "a refund goes back only to a payment made through us"
+            )
+        single = next((c for c, p in self.tenant.prices.items() if p.lessons is None), None)
+        if single is None:
+            raise ToolError("the price list has no single-lesson price")
+        try:
+            if kind == "lessons":
+                if not lesson_ids:
+                    raise ToolError("lesson_ids are required for kind=lessons")
+                known = {x.id: x for x in self.school.lessons(student_id)}
+                unknown = [lid for lid in lesson_ids if lid not in known]
+                if unknown:
+                    raise ToolError(f"not this student's lessons: {unknown}")
+                done = self.store.refunded_lesson_ids(student_id) & set(lesson_ids)
+                if done:
+                    raise ToolError(f"already refunded: {sorted(done)}")
+                lessons = [
+                    LessonInfo(
+                        lid, known[lid].starts_at, known[lid].status, known[lid].cancelled_at
+                    )
+                    for lid in lesson_ids
+                ]
+                quote, decisions = quote_lesson_refund(
+                    self.tenant,
+                    student_id=student_id,
+                    payment_id=op.payment_id,
+                    lessons=lessons,
+                    single_code=single,
+                    tag_prefix=self.tag_prefix,
+                    now=self.school.now,
+                )
+                verdicts = [
+                    {"lesson_id": d.lesson_id, "refundable": d.refundable, "reason": d.reason}
+                    for d in decisions
+                ]
+            elif kind == "package":
+                package = active_package(self.school, student_id)
+                code = package.package_code if package else student.package_code
+                if not code:
+                    raise ToolError("this student has no package")
+                quote = quote_package_refund(
+                    self.tenant,
+                    student_id=student_id,
+                    payment_id=op.payment_id,
+                    package_code=code,
+                    single_code=single,
+                    done=package.lessons_used if package else 0,
+                    tag_prefix=self.tag_prefix,
+                    now=self.school.now,
+                )
+                verdicts = []
+            else:
+                raise ToolError(f"unknown kind {kind!r}")
+        except (RefundError, PricingError) as exc:
+            raise ToolError(str(exc)) from exc
+        if quote is None:
+            return {
+                "refund": None,
+                "decisions": verdicts,
+                "note": "по правилам школы возврат не положен; объясни правило родителю",
+            }
+        self.store.save_quote(quote)
+        out = quote.for_agent()
+        out["decisions"] = verdicts
+        out["needs_approval"] = True
         return out
 
     def _quiet_now(self) -> bool:

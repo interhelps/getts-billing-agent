@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     tracker_interval_seconds: float = 15.0
     # Demo/testing: no quiet hours, so parents get messages at any time of day.
     demo_mode: bool = False
+    # Demo: whose parent the "Родитель" role in the bot speaks for.
+    demo_parent_id: str = Field(default="par_002", pattern=r"^par_[0-9a-z_]+$")
 
     telegram_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None

@@ -28,18 +28,16 @@ CLOSED_INVOICE_STATUSES = frozenset({"canceled", "expired"})
 
 @dataclass(frozen=True)
 class TrackerEvent:
-    kind: str  # paid | receipt_pending | receipt_failed | invoice_closed
+    kind: str  # paid | receipt_pending | receipt_failed | invoice_closed | refund_*
     quote_id: str
     student_id: str | None
     detail: str = ""
 
 
-def _receipt_status(data: Any) -> str | None:
+def _receipt_status(data: Any, kind: str = "payment") -> str | None:
     if not isinstance(data, dict):
         return None
-    receipts = [
-        r for r in data.get("items", []) if isinstance(r, dict) and r.get("type") == "payment"
-    ]
+    receipts = [r for r in data.get("items", []) if isinstance(r, dict) and r.get("type") == kind]
     if not receipts:
         return None
     statuses = {r.get("status") for r in receipts}
@@ -129,3 +127,66 @@ async def _check(
         if receipt == "pending"
         else None
     )
+
+
+async def poll_refunds(
+    *, store: Store, school: SchoolData, mcp: Mcp, notifier: Notifier
+) -> list[TrackerEvent]:
+    """Our open refunds: ``get_refund`` → ``get_receipts(refund_id)`` → refund receipt registered.
+
+    Checked on the test shop: a refund is ``succeeded`` at once, its receipt (``type: refund``)
+    is ``pending`` first and registers within minutes."""
+    events: list[TrackerEvent] = []
+    for op in store.operations("create_refund", open_only=True):
+        try:
+            event = await _check_refund(op, store=store, school=school, mcp=mcp, notifier=notifier)
+        except Exception:
+            log.exception("tracker failed on refund quote %s", op.quote_id)
+            continue
+        if event:
+            events.append(event)
+    return events
+
+
+async def _check_refund(
+    op: Operation, *, store: Store, school: SchoolData, mcp: Mcp, notifier: Notifier
+) -> TrackerEvent | None:
+    quote = store.get_quote(op.quote_id)
+    if quote is None:
+        return None
+    who = school.display_name(quote.student_id)
+    res = await mcp.call_tool("get_refund", {"id": op.operation_id})
+    if res.is_error or not isinstance(res.data, dict):
+        return None
+    status = res.data.get("status")
+    if status != op.status:
+        store.update_operation(op.quote_id, status=status)
+    if status == "canceled":
+        store.close_operation(op.quote_id)
+        await notifier.send(
+            "teacher", f"Возврат {quote.tag} для {who} на {quote.total:.2f} ₽ отменён ЮKassa."
+        )
+        return TrackerEvent("refund_canceled", quote.id, quote.student_id)
+    if status != "succeeded":
+        return None
+    receipts = await mcp.call_tool("get_receipts", {"refund_id": op.operation_id})
+    receipt = _receipt_status(receipts.data, "refund") if not receipts.is_error else None
+    if receipt != op.receipt_status:
+        store.update_operation(op.quote_id, receipt_status=receipt)
+    if receipt == "succeeded":
+        store.close_operation(op.quote_id)
+        await notifier.send(
+            "teacher",
+            f"Возврат выполнен: {who}, {quote.total:.2f} ₽ ({quote.tag}). "
+            "Чек возврата зарегистрирован.",
+        )
+        return TrackerEvent("refund_done", quote.id, quote.student_id)
+    if receipt == "canceled" and op.alerted != "receipt_canceled":
+        store.update_operation(op.quote_id, alerted="receipt_canceled")
+        await notifier.send(
+            "teacher",
+            f"Возврат {quote.tag} для {who} прошёл, но чек возврата не зарегистрирован. "
+            "Нужна ручная проверка.",
+        )
+        return TrackerEvent("refund_receipt_failed", quote.id, quote.student_id)
+    return None

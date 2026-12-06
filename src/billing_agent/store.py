@@ -178,6 +178,34 @@ class Store:
             args = (student_id,)
         return [Operation(*r) for r in self._db.execute(sql + " ORDER BY created_at", args)]
 
+    def operations(
+        self, tool: str, *, student_id: str | None = None, open_only: bool = False
+    ) -> list[Operation]:
+        sql = f"SELECT {_OP_COLS} FROM operations WHERE tool = ?"
+        args: list[str] = [tool]
+        if student_id:
+            sql += " AND student_id = ?"
+            args.append(student_id)
+        if open_only:
+            sql += " AND closed_at IS NULL"
+        return [Operation(*r) for r in self._db.execute(sql + " ORDER BY created_at", args)]
+
+    def paid_invoices(self, student_id: str) -> list[Operation]:
+        """Our invoices for this student that were paid: the payments a refund can go back to."""
+        return [
+            op
+            for op in self.operations("create_invoice", student_id=student_id)
+            if op.status == "succeeded" and op.payment_id
+        ]
+
+    def refunded_lesson_ids(self, student_id: str) -> set[str]:
+        out: set[str] = set()
+        for op in self.operations("create_refund", student_id=student_id):
+            quote = self.get_quote(op.quote_id)
+            if quote and op.status != "canceled":
+                out.update(quote.lesson_ids)
+        return out
+
     def update_operation(self, quote_id: str, **fields: str | None) -> None:
         allowed = {"status", "payment_id", "receipt_status", "closed_at", "alerted", "url"}
         if not fields or set(fields) - allowed:
