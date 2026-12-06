@@ -716,6 +716,6 @@ def approval_card_text(quote: Quote, reason: str, school: SchoolData) -> str:
         who += f" (родитель: {school.display_name(student.parent_id)})"
     kind = {"invoice": "Счёт", "payment": "Платёж", "refund": "Возврат"}[quote.kind]
     return (
-        f"{kind} для {who}\n" + "\n".join(lines) + f"\nИтого: {quote.total:.2f} ₽\n"
+        f"{kind}: {who}\n" + "\n".join(lines) + f"\nИтого: {quote.total:.2f} ₽\n"
         f"Почему нужно подтверждение: {why}\nМетка: {quote.tag}"
     )
