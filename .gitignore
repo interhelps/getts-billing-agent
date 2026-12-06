@@ -13,3 +13,4 @@ data/*.sqlite3-*
 .coverage
 htmlcov/
 dist/
+data/sandboxes/
