@@ -1,6 +1,6 @@
 # MCP ЮKassa для хакатона — что важно для кода
 
-Источник — документация организаторов из бота @yookassa_hack_dev_bot (полный текст в проекте claude.ai: `claude/yookassa-mcp-hackathon-docs.txt`). Перед кодом сверить с `tools/list`.
+Источник — документация организаторов из бота @yookassa_hack_dev_bot. Перед кодом сверить с `tools/list`.
 
 ## Подключение
 
