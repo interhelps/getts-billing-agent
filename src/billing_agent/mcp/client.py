@@ -16,7 +16,7 @@ import re
 import time
 from collections.abc import Callable
 from contextlib import AsyncExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any, Literal, Self
@@ -86,6 +86,10 @@ class CallLogEntry:
     duration_ms: int
     attempt: int
     error: str | None = None
+    count: int = 1
+    """How many identical successful reads this entry stands for (polling is collapsed)."""
+    first_at: datetime | None = None
+    """Time of the first collapsed call; None when ``count`` is 1."""
 
 
 @dataclass
@@ -94,9 +98,30 @@ class CallJournal:
     listeners: list[Callable[[CallLogEntry], None]] = field(default_factory=list)
 
     max_entries: int = 500
+    collapse_window: int = 20
+    """A successful ``get_*`` call that repeats one of the last ``collapse_window`` entries
+    (same tool and arguments, also successful) updates that entry instead of adding a line,
+    so payment polling does not push writes out of the journal."""
+
+    def _repeat_index(self, entry: CallLogEntry) -> int | None:
+        if entry.status != "ok" or not entry.tool.startswith("get_"):
+            return None
+        start = max(0, len(self.entries) - self.collapse_window)
+        for i in range(len(self.entries) - 1, start - 1, -1):
+            old = self.entries[i]
+            if old.status == "ok" and old.tool == entry.tool and old.arguments == entry.arguments:
+                return i
+        return None
 
     def add(self, entry: CallLogEntry) -> None:
-        self.entries.append(entry)
+        i = self._repeat_index(entry)
+        if i is None:
+            self.entries.append(entry)
+        else:
+            old = self.entries.pop(i)
+            self.entries.append(
+                replace(entry, count=old.count + 1, first_at=old.first_at or old.at)
+            )
         if len(self.entries) > self.max_entries:
             del self.entries[: len(self.entries) - self.max_entries]
         log.info(

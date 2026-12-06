@@ -42,6 +42,7 @@ td.time { white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--mut
 code { font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; word-break:break-all; }
 .ok { color:var(--ok); } .bad { color:var(--bad); } .write { color:var(--write); font-weight:600; }
 .empty { color:var(--muted); padding:12px 0; }
+.repeat { color:var(--muted); font-size:12px; white-space:nowrap; }
 """
 
 
@@ -60,9 +61,13 @@ def journal_html(runtime: Runtime, title: str) -> str:
         cls = "ok" if e.status == "ok" else "bad"
         tool_cls = ' class="write"' if e.tool.startswith("create_") else ""
         error = f"<br><code>{_esc(e.error)}</code>" if e.error else ""
+        repeat = ""
+        if e.count > 1 and e.first_at is not None:
+            since = e.first_at.astimezone(tz).strftime("%H:%M")
+            repeat = f'<br><span class="repeat">×{e.count} с {_esc(since)}</span>'
         rows.append(
             f'<tr><td class="time">{_esc(e.at.astimezone(tz).strftime("%H:%M:%S"))}</td>'
-            f"<td{tool_cls}>{_esc(e.tool)}</td><td><code>{_esc(args)}</code>{error}</td>"
+            f"<td{tool_cls}>{_esc(e.tool)}{repeat}</td><td><code>{_esc(args)}</code>{error}</td>"
             f'<td class="{cls}">{_esc(status)}</td><td class="num">{e.duration_ms} мс</td></tr>'
         )
     ops = []
@@ -94,7 +99,8 @@ def journal_html(runtime: Runtime, title: str) -> str:
         f'<meta http-equiv="refresh" content="15"><title>{_esc(title)}</title>'
         f"<style>{CSS}</style></head><body><main>"
         f"<h1>{_esc(title)}</h1>"
-        '<p class="sub">Вызовы MCP ЮKassa: новые сверху. Контакты и секреты скрыты. '
+        '<p class="sub">Вызовы MCP ЮKassa: новые сверху. Повторные проверки статуса '
+        "сведены в одну строку (×N). Контакты и секреты скрыты. "
         "Страница обновляется каждые 15 секунд.</p>"
         f"<h2>Операции</h2>{operations}<h2>Журнал MCP</h2>{calls}"
         "</main></body></html>"

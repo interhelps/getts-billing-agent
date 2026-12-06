@@ -162,12 +162,24 @@ async def test_journal_page_per_sandbox_token() -> None:
             attempt=1,
         )
     )
+    for minute in (1, 2, 3):
+        rt.journal.add(
+            CallLogEntry(
+                at=DAY + timedelta(minutes=minute),
+                tool="get_invoice",
+                arguments={"id": "in-1"},
+                status="ok",
+                duration_ms=60,
+                attempt=1,
+            )
+        )
     settings = Settings(_env_file=None, telegram_bot_token="1:x")  # type: ignore[call-arg]
     app = create_app(settings, runtime=rt, sandboxes_override=m)
     client = TestClient(app)
     page = client.get(f"/journal/{sandbox.journal_token}")
     assert page.status_code == 200
     assert "create_invoice" in page.text and "420 мс" in page.text
+    assert page.text.count("<td>get_invoice") == 1 and "×3 с" in page.text  # polls collapsed
     assert "<b>" not in page.text.split("<h2>Журнал MCP</h2>")[1]  # arguments are escaped
     assert client.get(f"/journal/{sandbox.code}").status_code == 404  # the short code never works
     assert client.get("/journal/" + "x" * 22).status_code == 404
