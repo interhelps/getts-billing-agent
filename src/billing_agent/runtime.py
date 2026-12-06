@@ -24,6 +24,7 @@ from billing_agent.agent.tools import (
     in_quiet_hours,
     mcp_tool_definitions,
     quiet_hours_end,
+    render_names,
 )
 from billing_agent.billing.tracker import TrackerEvent, poll_invoices, poll_payments, poll_refunds
 from billing_agent.config import REPO_ROOT, Settings
@@ -197,6 +198,14 @@ class Runtime:
                 {"parent_id": parent_id, "student_ids": students, "text": self.school.scrub(text)},
             )
         )
+
+    async def handle_owner_question(self, text: str) -> RunResult:
+        """The owner asked about money. The answer is the run's final text (see ``for_staff``)."""
+        return await self.run_event(Event("owner_question", {"text": self.school.scrub(text)}))
+
+    def for_staff(self, text: str) -> str:
+        """Puts names into ``{name:stu_…}`` placeholders. Only for teacher and owner chats."""
+        return render_names(text, self.school)
 
     async def run_followups_now(self, max_students: int = 10) -> list[RunResult]:
         """Demo/testing: runs every open follow-up at once instead of at its scheduled time."""

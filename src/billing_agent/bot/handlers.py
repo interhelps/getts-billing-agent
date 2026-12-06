@@ -41,6 +41,7 @@ CB_CHECK = "jury:check"
 CB_REFUND = "jury:refund"
 CB_RESET = "jury:reset"
 CB_CARDS = "jury:cards"
+CB_OWNER = "jury:owner"
 
 
 def jury_keyboard() -> InlineKeyboardMarkup:
@@ -52,6 +53,7 @@ def jury_keyboard() -> InlineKeyboardMarkup:
             row(texts.BTN_SCAN, CB_SCAN),
             row(texts.BTN_CHECK, CB_CHECK),
             row(texts.BTN_REFUND, CB_REFUND),
+            row(texts.BTN_OWNER, CB_OWNER),
             row(texts.BTN_CARDS, CB_CARDS),
             row(texts.BTN_RESET, CB_RESET),
         ]
@@ -341,6 +343,38 @@ def build_router(
             log.exception("parent_message failed")
             await message.answer("Сообщение не обработано, подробности в журнале.")
 
+    async def run_owner(message: Message, rt: Runtime, text: str) -> None:
+        try:
+            result = await rt.handle_owner_question(text)
+            answer = html.escape(rt.for_staff(result.summary or "Нет ответа."))
+            tail = "" if result.stop == "end_turn" else f"\n\n(Агент остановился: {result.stop})"
+            await message.answer(f"<b>Ответ владельцу</b>\n{answer}{tail}")
+        except Exception:
+            log.exception("owner_question failed")
+            await message.answer("Вопрос не обработан, подробности в журнале.")
+
+    async def ask_owner(message: Message, rt: Runtime | None, text: str) -> None:
+        if rt is None or rt.llm is None:
+            await message.answer(texts.NO_AGENT)
+            return
+        if not await count_run(message):
+            return
+        await message.answer(texts.OWNER_RECEIVED)
+        in_background(run_owner(message, rt, text))
+
+    @router.callback_query(F.data == CB_OWNER)
+    async def on_owner(callback: CallbackQuery) -> None:
+        await callback.answer()
+        msg = callback.message if isinstance(callback.message, Message) else None
+        if msg is None:
+            return
+        sandbox = sandbox_of(msg.chat.id)
+        if sandbox is None:
+            await msg.answer(texts.JURY_NO_SANDBOX)
+            return
+        await msg.answer(f"<i>Владелец:</i> {html.escape(texts.JURY_OWNER_TEXT)}")
+        await ask_owner(msg, sandbox.runtime, texts.JURY_OWNER_TEXT)
+
     # Last: anything not handled above gets a hint instead of silence.
     @router.message()
     async def on_other(message: Message) -> None:
@@ -355,6 +389,9 @@ def build_router(
                 return
             await message.answer(texts.PARENT_RECEIVED)
             in_background(run_parent(message, rt, message.text))
+            return
+        if message.text and role_of(message.chat.id) == texts.ROLE_OWNER:
+            await ask_owner(message, rt, message.text)
             return
         await message.answer(texts.FREE_TEXT)
 

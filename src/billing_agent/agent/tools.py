@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from typing import Any
 
 from mcp.types import Tool
@@ -132,11 +134,22 @@ DOMAIN_TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "school_report",
+        "description": (
+            "Отчёт по деньгам школы для ответа владельцу. Суммы посчитаны кодом: оплачено, "
+            "ждёт оплаты (по ученикам), не оплачено (отменено/истекло), возвращено, "
+            "долг за проведённые занятия без счёта, кому пора продлить пакет. "
+            "Бери суммы только отсюда, сам не складывай."
+        ),
+        "input_schema": _obj({}, []),
+    },
+    {
         "name": "send_message",
         "description": (
             "Отправить сообщение родителю (recipient_id=par_…), преподавателю (teacher) или "
             "владельцу (owner). Пиши плейсхолдеры {student_name}, {parent_name}, {teacher_name}: "
-            "код подставит имена. kind=reminder — не чаще раза в сутки одному родителю; родителям "
+            "код подставит имена. student_id обязателен для родителя. "
+            "kind=reminder — не чаще раза в сутки одному родителю; родителям "
             "не пишем в тихие часы."
         ),
         "input_schema": _obj(
@@ -146,7 +159,7 @@ DOMAIN_TOOLS: list[dict[str, Any]] = [
                 "kind": {"type": "string", "enum": list(MESSAGE_KINDS)},
                 "text": {"type": "string", "maxLength": 1000},
             },
-            ["recipient_id", "student_id", "kind", "text"],
+            ["recipient_id", "kind", "text"],
         ),
     },
     {
@@ -521,6 +534,70 @@ class Toolbox:
         out["needs_approval"] = True
         return out
 
+    async def _t_school_report(self) -> dict[str, Any]:
+        """Money totals from our own operations and the school data. Code adds, not the model."""
+        zero = Decimal("0.00")
+        sums = {"paid": zero, "pending": zero, "not_paid": zero, "refunded": zero}
+        counts = dict.fromkeys(sums, 0)
+        pending: list[dict[str, Any]] = []
+        for op, created_at in self.store.all_operations():
+            quote = self.store.get_quote(op.quote_id)
+            if quote is None:
+                continue
+            if op.tool == "create_refund":
+                bucket = "refunded" if op.status == "succeeded" else None
+            elif op.status == "succeeded":
+                bucket = "paid"
+            elif op.status in ("canceled", "expired"):
+                bucket = "not_paid"
+            else:
+                bucket = "pending"
+            if bucket is None:
+                continue
+            sums[bucket] += quote.total
+            counts[bucket] += 1
+            if bucket == "pending":
+                pending.append(
+                    {
+                        "student_id": quote.student_id,
+                        "amount": str(quote.total),
+                        "operation_id": op.operation_id,
+                        "created": self._fmt(datetime.fromisoformat(created_at)),
+                    }
+                )
+        single = next((p.price for p in self.tenant.prices.values() if p.lessons is None), None)
+        now = self.school.now()
+        debt: list[dict[str, Any]] = []
+        packages_due: list[str] = []
+        for student in self.school.students():
+            st = student_status(self.school, self.store, student.id, now)
+            if st.unpaid_lessons and single is not None:
+                debt.append(
+                    {
+                        "student_id": student.id,
+                        "lessons": len(st.unpaid_lessons),
+                        "amount": str(single * len(st.unpaid_lessons)),
+                    }
+                )
+            if st.package_due:
+                packages_due.append(student.id)
+        debt_total = sum((Decimal(d["amount"]) for d in debt), zero)
+        return {
+            "now": self._fmt(now),
+            "currency": "RUB",
+            "paid": {"amount": str(sums["paid"]), "count": counts["paid"]},
+            "pending": {
+                "amount": str(sums["pending"]),
+                "count": counts["pending"],
+                "items": pending,
+            },
+            "not_paid": {"amount": str(sums["not_paid"]), "count": counts["not_paid"]},
+            "refunded": {"amount": str(sums["refunded"]), "count": counts["refunded"]},
+            "not_invoiced": {"amount": str(debt_total), "items": debt},
+            "unpaid_total": str(sums["pending"] + debt_total),
+            "packages_due": packages_due,
+        }
+
     def _quiet_now(self) -> bool:
         return in_quiet_hours(self.tenant, self.school.now())
 
@@ -533,12 +610,14 @@ class Toolbox:
         )
 
     async def _t_send_message(
-        self, recipient_id: str, student_id: str, kind: str, text: str
+        self, recipient_id: str, kind: str, text: str, student_id: str | None = None
     ) -> dict[str, Any]:
-        student = self._student(student_id)
         if kind not in MESSAGE_KINDS:
             raise ToolError(f"unknown kind {kind!r}")
         if recipient_id.startswith("par_"):
+            if not student_id:
+                raise ToolError("student_id is required for a message to a parent")
+            student = self._student(student_id)
             if recipient_id != student.parent_id:
                 raise ToolError(f"{recipient_id} is not the parent of {student_id}")
             if self._quiet_now() and kind in ("reminder", "invoice"):
@@ -554,7 +633,7 @@ class Toolbox:
             header = None
         else:
             raise ToolError("recipient_id must be par_…, teacher or owner")
-        rendered = self.render(text, student_id)
+        rendered = self.render(text, student_id) if student_id else render_names(text, self.school)
         ok = await self.notifier.send(recipient_id, rendered, header=header)
         if not ok:
             raise ToolError("message not delivered: no chat configured")
@@ -584,6 +663,15 @@ class Toolbox:
             due = due.replace(tzinfo=self.school.now().tzinfo)
         fid = self.store.add_followup(student_id, due, reason)
         return {"followup_id": fid, "at": self._fmt(due)}
+
+
+NAME_RE = re.compile(r"\{name:((?:stu|par|tch)_[0-9a-z_]+)\}")
+
+
+def render_names(text: str, school: SchoolData) -> str:
+    """``{name:stu_001}`` → the display name. Only for teacher and owner text, never parents."""
+
+    return NAME_RE.sub(lambda m: school.display_name(m.group(1)), text)
 
 
 def mark_quote_paid(store: Store, quote: Quote) -> None:

@@ -195,6 +195,13 @@ class Store:
             sql += " AND closed_at IS NULL"
         return [Operation(*r) for r in self._db.execute(sql + " ORDER BY created_at", args)]
 
+    def all_operations(self) -> list[tuple[Operation, str]]:
+        """Every operation of ours, oldest first, with its creation time (UTC ISO)."""
+        rows = self._db.execute(
+            f"SELECT {_OP_COLS}, created_at FROM operations ORDER BY created_at"
+        )
+        return [(Operation(*tuple(r)[:-1]), str(r["created_at"])) for r in rows]
+
     def paid_invoices(self, student_id: str) -> list[Operation]:
         """Our invoices and payments for this student that were paid: what a refund goes back to."""
         ops = [
