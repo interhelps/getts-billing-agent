@@ -6,9 +6,9 @@ services:
     build: .
     env_file: .env
     environment:
-      DATABASE_PATH: /app/data/billing.sqlite3
+      DATABASE_PATH: /var/data/billing.sqlite3
     volumes:
-      - app-data:/app/data
+      - app-data:/var/data
     restart: unless-stopped
     expose:
       - "8000"

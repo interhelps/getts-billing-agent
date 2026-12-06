@@ -12,9 +12,11 @@ services:
     numInstances: 1
     disk:
       name: data
-      mountPath: /app/data
+      mountPath: /var/data
       sizeGB: 1
     envVars:
+      - key: DATABASE_PATH
+        value: /var/data/billing.sqlite3
       - key: DEMO_MODE
         value: "true"
       - key: LLM_PROVIDER

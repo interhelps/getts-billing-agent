@@ -15,10 +15,12 @@ COPY tenants ./tenants
 COPY data/seed ./data/seed
 RUN uv sync --frozen --no-dev
 
-RUN useradd --create-home --uid 10001 app && mkdir -p /app/data && chown -R app /app/data
+# Writable data (SQLite, sandboxes) lives apart from the code and seed files, so a mounted
+# disk never hides data/seed.
+RUN useradd --create-home --uid 10001 app && mkdir -p /var/data && chown -R app /var/data
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-ENV DATABASE_PATH=/app/data/billing.sqlite3
+ENV DATABASE_PATH=/var/data/billing.sqlite3
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
 ENTRYPOINT ["docker-entrypoint.sh"]
