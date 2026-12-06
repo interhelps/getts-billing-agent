@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     llm_reasoning_effort: str | None = None
     llm_max_tokens: int = 16000
     tracker_interval_seconds: float = 15.0
+    # Demo/testing: no quiet hours, so parents get messages at any time of day.
+    demo_mode: bool = False
 
     telegram_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None

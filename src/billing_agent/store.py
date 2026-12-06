@@ -244,6 +244,14 @@ class Store:
             )
         ]
 
+    def advance_followups(self, now: datetime) -> int:
+        """Makes every open follow-up due now (demo: no waiting for the scheduled time)."""
+        cur = self._db.execute(
+            "UPDATE followups SET due_at = ? WHERE done = 0 AND due_at > ?",
+            (now.astimezone(UTC).isoformat(),) * 2,
+        )
+        return cur.rowcount
+
     def claim_followups(self, ids: list[int]) -> list[int]:
         """Marks follow-ups done before their run, so a crash never runs one twice.
         Returns the IDs this call claimed (one already claimed elsewhere is skipped)."""

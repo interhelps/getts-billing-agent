@@ -138,7 +138,11 @@ def load_tenant(name: str | None = None, *, settings: Settings | None = None) ->
     path = Path(settings.tenants_dir) / f"{tenant_name}.yaml"
     if not path.is_file():
         raise TenantNotFoundError(f"tenant profile not found: {path}")
-    return load_tenant_file(path)
+    tenant = load_tenant_file(path)
+    if settings.demo_mode:  # demo: no quiet hours (equal start and end = never quiet)
+        reminders = tenant.reminders.model_copy(update={"quiet_hours": ("00:00", "00:00")})
+        tenant = tenant.model_copy(update={"reminders": reminders})
+    return tenant
 
 
 def load_tenant_file(path: Path) -> Tenant:

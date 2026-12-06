@@ -116,6 +116,35 @@ def build_router(
         background.add(task)
         task.add_done_callback(background.discard)
 
+    async def run_followups(message: Message) -> None:
+        assert runtime is not None
+        try:
+            results = await runtime.run_followups_now()
+            if not results:
+                await message.answer(texts.FOLLOWUPS_NONE)
+                return
+            runs = [
+                (str(r.event.payload.get("student_id")), html.escape(r.summary), r.stop)
+                for r in results
+            ]
+            await message.answer(texts.followups_done(runs))
+        except Exception:
+            log.exception("follow-up run failed")
+            await message.answer("Напоминания не выполнены, подробности в журнале.")
+
+    @router.message(Command("followups"))
+    async def on_followups(message: Message) -> None:
+        if role_of(message.chat.id) != texts.ROLE_TEACHER:
+            await message.answer(texts.SCAN_TEACHER_ONLY)
+            return
+        if runtime is None or runtime.llm is None:
+            await message.answer(texts.NO_AGENT)
+            return
+        await message.answer(texts.FOLLOWUPS_STARTED)
+        task = asyncio.create_task(run_followups(message))
+        background.add(task)
+        task.add_done_callback(background.discard)
+
     @router.message(CommandStart())
     async def on_start(message: Message) -> None:
         chat_id = message.chat.id

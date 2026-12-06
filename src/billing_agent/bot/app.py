@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 COMMANDS = [
     BotCommand(command="start", description="Начать"),
     BotCommand(command="scan", description="Рассчитать неделю"),
+    BotCommand(command="followups", description="Выполнить напоминания сейчас (демо)"),
     BotCommand(command="role", description="Сменить роль (демо)"),
     BotCommand(command="help", description="Помощь"),
 ]

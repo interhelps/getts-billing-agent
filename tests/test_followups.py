@@ -152,3 +152,20 @@ async def test_approved_link_goes_out_at_once_in_the_day(tenant: Tenant) -> None
     await approve_two_packages(rt)
     assert any("Оплатить" in m.text for m in rt.notifier.to("par_005"))  # type: ignore[attr-defined]
     assert rt.store.due_followups(DAY + timedelta(days=30)) == []
+
+
+async def test_run_followups_now_does_not_wait(tenant: Tenant) -> None:
+    rt, _ = runtime(tenant, DAY, ScriptedLLM([[text("Готово.")]]))
+    fid = rt.store.add_followup("stu_001", DAY + timedelta(days=3), "Понедельничный счёт")
+    [result] = await rt.run_followups_now()
+    assert result.event.payload["followups"][0]["followup_id"] == fid
+    assert await rt.run_followups_now() == []
+
+
+def test_demo_mode_turns_quiet_hours_off() -> None:
+    from billing_agent.tenants import load_tenant
+
+    demo = load_tenant(settings=Settings(_env_file=None, demo_mode=True))  # type: ignore[call-arg]
+    assert not in_quiet_hours(demo, NIGHT.astimezone(MSK))
+    normal = load_tenant(settings=Settings(_env_file=None))  # type: ignore[call-arg]
+    assert in_quiet_hours(normal, NIGHT.astimezone(MSK))

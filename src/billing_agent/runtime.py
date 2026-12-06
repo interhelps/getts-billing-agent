@@ -160,6 +160,12 @@ class Runtime:
             results.append(result)
         return results
 
+    async def run_followups_now(self, max_students: int = 10) -> list[RunResult]:
+        """Demo/testing: runs every open follow-up at once instead of at its scheduled time."""
+        moved = self.store.advance_followups(self.school.now())
+        log.info("follow-ups moved to now: %s", moved)
+        return await self.run_followups(max_students=max_students)
+
     async def followup_loop(self, interval: float = 60.0) -> None:
         while True:
             try:

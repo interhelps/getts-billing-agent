@@ -57,6 +57,8 @@ def role_set(role: str) -> str:
 
 SCAN_STARTED = "Считаю неделю: смотрю занятия, оплаты и переписку. Это займёт до минуты."
 SCAN_TEACHER_ONLY = "Расчёт недели запускает преподаватель. Смените роль: /role."
+FOLLOWUPS_STARTED = "Выполняю все отложенные напоминания агента сейчас, не дожидаясь их времени."
+FOLLOWUPS_NONE = "Отложенных напоминаний нет."
 SCAN_BUSY = "Агент уже работает над прошлым запросом. Подождите минуту."
 NO_AGENT = "Агент ещё не подключён на этом стенде."
 APPROVE_TEACHER_ONLY = "Подтверждать операции может только преподаватель."
@@ -67,6 +69,15 @@ def scan_done(summary: str, tool_calls: int, stop: str) -> str:
     return (
         f"<b>Итог расчёта</b>\n{summary or 'Готово.'}\n\nШагов с инструментами: {tool_calls}.{tail}"
     )
+
+
+def followups_done(runs: list[tuple[str, str, str]]) -> str:
+    """``runs``: (student_id, summary, stop) for each follow-up run."""
+    parts = [
+        f"<b>{student}</b>: {summary or 'Готово.'}" + ("" if stop == "end_turn" else f" ({stop})")
+        for student, summary, stop in runs
+    ]
+    return "<b>Напоминания выполнены</b>\n\n" + "\n\n".join(parts)
 
 
 def approval_result(status: str, reason: str | None) -> str:
