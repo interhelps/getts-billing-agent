@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     owner_chat_id: str | None = None
 
     public_base_url: str | None = None
+    # MCP journal of the main school at /journal/<token>; empty = no page. 16+ characters.
+    dashboard_token: SecretStr | None = None
     database_path: Path = REPO_ROOT / "data" / "billing.sqlite3"
     log_level: str = "INFO"
 

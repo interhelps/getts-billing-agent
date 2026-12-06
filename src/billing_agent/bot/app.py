@@ -53,6 +53,7 @@ def build_dispatcher(
             runtime=runtime,
             parent_id=settings.demo_parent_id,
             sandboxes=sandboxes,
+            public_base_url=settings.public_base_url,
         )
     )
     return dp

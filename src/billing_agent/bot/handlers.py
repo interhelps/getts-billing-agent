@@ -110,6 +110,7 @@ def build_router(
     runtime: Runtime | None = None,
     parent_id: str = "par_002",
     sandboxes: SandboxManager | None = None,
+    public_base_url: str | None = None,
 ) -> Router:
     router = Router(name="core")
     background: set[asyncio.Task[None]] = set()
@@ -235,7 +236,12 @@ def build_router(
             return
         roles.set(msg.chat.id, texts.ROLE_TEACHER)
         await msg.answer(texts.role_set(texts.ROLE_TEACHER), reply_markup=roles_keyboard())
-        await msg.answer(texts.jury_intro(sandbox.code), reply_markup=jury_keyboard())
+        journal = (
+            f"{public_base_url.rstrip('/')}/journal/{sandbox.journal_token}"
+            if public_base_url
+            else None
+        )
+        await msg.answer(texts.jury_intro(sandbox.code, journal), reply_markup=jury_keyboard())
 
     @router.callback_query(F.data == CB_JURY)
     async def on_jury(callback: CallbackQuery) -> None:

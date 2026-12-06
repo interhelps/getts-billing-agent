@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.git
+.venv
+.mypy_cache
+.pytest_cache
+.ruff_cache
+data/*.sqlite3*
+data/sandboxes
+tests
+**/__pycache__

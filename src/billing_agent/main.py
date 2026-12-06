@@ -14,6 +14,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 
 from billing_agent.bot.app import COMMANDS, WEBHOOK_PATH, build_bot, build_dispatcher, webhook_url
 from billing_agent.config import Settings, get_settings
+from billing_agent.dashboard import mount_dashboard
 from billing_agent.notify import TelegramNotifier
 from billing_agent.runtime import Runtime, running_tracker
 from billing_agent.sandbox import SandboxManager, running_sandboxes, telegram_sandboxes
@@ -27,6 +28,7 @@ def create_app(
     bot: Bot | None = None,
     dp: Dispatcher | None = None,
     runtime: Runtime | None = None,
+    sandboxes_override: SandboxManager | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     tenant = load_tenant(settings=settings)
@@ -36,8 +38,8 @@ def create_app(
             bot, teacher_chat_id=settings.teacher_chat_id, owner_chat_id=settings.owner_chat_id
         )
         runtime = Runtime(settings, tenant, notifier=notifier)
-    sandboxes: SandboxManager | None = None
-    if dp is None and runtime is not None:
+    sandboxes = sandboxes_override
+    if sandboxes is None and dp is None and runtime is not None:
         sandboxes = telegram_sandboxes(bot, settings, runtime.llm)
     dp = dp or build_dispatcher(settings, tenant, runtime=runtime, sandboxes=sandboxes)
     secret = settings.telegram_webhook_secret
@@ -64,6 +66,18 @@ def create_app(
         await bot.session.close()
 
     app = FastAPI(title="GETTS Billing Agent", lifespan=lifespan)
+
+    main_token = settings.dashboard_token.get_secret_value() if settings.dashboard_token else ""
+
+    def resolve(token: str) -> tuple[Runtime, str] | None:
+        sandbox = sandboxes.by_token(token) if sandboxes is not None else None
+        if sandbox is not None:
+            return sandbox.runtime, f"Песочница {sandbox.code}: журнал MCP"
+        if runtime is not None and len(main_token) >= 16 and hmac.compare_digest(token, main_token):
+            return runtime, f"{tenant.school.name}: журнал MCP"
+        return None
+
+    mount_dashboard(app, resolve)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, Any]:

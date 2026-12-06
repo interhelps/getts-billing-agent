@@ -93,8 +93,12 @@ class CallJournal:
     entries: list[CallLogEntry] = field(default_factory=list)
     listeners: list[Callable[[CallLogEntry], None]] = field(default_factory=list)
 
+    max_entries: int = 500
+
     def add(self, entry: CallLogEntry) -> None:
         self.entries.append(entry)
+        if len(self.entries) > self.max_entries:
+            del self.entries[: len(self.entries) - self.max_entries]
         log.info(
             "mcp call tool=%s status=%s ms=%d attempt=%d",
             entry.tool,

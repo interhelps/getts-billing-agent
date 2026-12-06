@@ -97,6 +97,7 @@ class Sandbox:
     created_at: datetime
     last_active: datetime
     runs: deque[datetime] = field(default_factory=deque)
+    journal_token: str = field(default_factory=lambda: secrets.token_urlsafe(16))
 
     @property
     def tag_prefix(self) -> str:
@@ -132,6 +133,12 @@ class SandboxManager:
 
     def get(self, chat_id: int) -> Sandbox | None:
         return self.sandboxes.get(chat_id)
+
+    def by_token(self, token: str) -> Sandbox | None:
+        return next(
+            (s for s in self.sandboxes.values() if secrets.compare_digest(s.journal_token, token)),
+            None,
+        )
 
     def create(self, chat_id: int, user_id: int) -> Sandbox:
         now = self.clock()

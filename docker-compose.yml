@@ -1,0 +1,34 @@
+# Public stand: the app (Telegram webhook, MCP journal) behind Caddy with HTTPS.
+# Secrets come from .env on the server (see .env.example). Set DOMAIN, PUBLIC_BASE_URL
+# (https://$DOMAIN) and TELEGRAM_WEBHOOK_SECRET there too.
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/billing.sqlite3
+    volumes:
+      - app-data:/app/data
+    restart: unless-stopped
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  app-data:
+  caddy-data:
+  caddy-config:

@@ -135,3 +135,34 @@ async def test_polling_only_for_active_sandboxes() -> None:
     m._now[0] = DAY + timedelta(hours=25)  # type: ignore[attr-defined]
     m.cleanup()
     assert m.sandboxes == {}
+
+
+async def test_journal_page_per_sandbox_token() -> None:
+    from fastapi.testclient import TestClient
+
+    from billing_agent.main import create_app
+
+    m, _mcp, _ = manager()
+    sandbox = m.create(chat_id=10, user_id=1)
+    rt = sandbox.runtime
+    from billing_agent.mcp.client import CallLogEntry
+
+    rt.journal.add(
+        CallLogEntry(
+            at=DAY,
+            tool="create_invoice",
+            arguments={"description": "DEMO-X <b>", "receipt": {"customer": {"email": "***"}}},
+            status="ok",
+            duration_ms=420,
+            attempt=1,
+        )
+    )
+    settings = Settings(_env_file=None, telegram_bot_token="1:x")  # type: ignore[call-arg]
+    app = create_app(settings, runtime=rt, sandboxes_override=m)
+    client = TestClient(app)
+    page = client.get(f"/journal/{sandbox.journal_token}")
+    assert page.status_code == 200
+    assert "create_invoice" in page.text and "420 мс" in page.text
+    assert "<b>" not in page.text.split("<h2>Журнал MCP</h2>")[1]  # arguments are escaped
+    assert client.get(f"/journal/{sandbox.code}").status_code == 404  # the short code never works
+    assert client.get("/journal/" + "x" * 22).status_code == 404
